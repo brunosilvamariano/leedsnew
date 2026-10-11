@@ -59,8 +59,11 @@ export async function removeRecord(id: string) {
     report("Não foi possível excluir o registro.");
     throw new Error("Falha ao excluir.");
   }
+  const removed = records.find((r) => r.id === id);
   records = records.filter((r) => r.id !== id);
   emit();
+  // O servidor desvincula os compromissos do lead excluído.
+  if (removed?.kind === "lead") void refreshRecords().catch(() => {});
 }
 export function useRecords<T>(kind: string): RecordItem<T>[] {
   const [items, setItems] = useState<RecordItem<T>[]>([]);

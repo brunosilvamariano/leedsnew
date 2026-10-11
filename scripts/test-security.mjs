@@ -44,10 +44,11 @@ check('Invalid image rejected',(await call('/api/profile',{method:'PATCH',cookie
 await db.user.update({where:{id:a.id},data:{role:'ADMIN'}});
 const admin=await call('/api/admin',{cookie:a.cookie});check('Admin can inspect platform accounts',admin.status===200);
 check('Admin response excludes private record content',!JSON.stringify(admin.data).includes('Only A may read'));
-check('Admin can suspend user',(await call('/api/admin',{method:'PATCH',cookie:a.cookie,body:{id:b.id,suspended:true}})).status===200);
+check('Admin can suspend user',(await call('/api/admin',{method:'PATCH',cookie:a.cookie,body:{id:b.id,action:'suspension',suspended:true}})).status===200);
 check('Suspended user session invalidated',(await call('/api/records',{cookie:b.cookie})).status===401);
-check('Admin cannot suspend itself',(await call('/api/admin',{method:'PATCH',cookie:a.cookie,body:{id:a.id,suspended:true}})).status===400);
-await call('/api/admin',{method:'PATCH',cookie:a.cookie,body:{id:b.id,suspended:false}});
+check('Admin cannot suspend itself',(await call('/api/admin',{method:'PATCH',cookie:a.cookie,body:{id:a.id,action:'suspension',suspended:true}})).status===400);
+check('Suspended user cannot sign in again',(await call('/api/auth/sign-in/email',{method:'POST',body:{email:b.email,password}})).status!==200);
+await call('/api/admin',{method:'PATCH',cookie:a.cookie,body:{id:b.id,action:'suspension',suspended:false}});
 const loginB=await call('/api/auth/sign-in/email',{method:'POST',body:{email:b.email,password}});
 b.cookie=loginB.headers.getSetCookie().map(x=>x.split(';')[0]).join('; ');
 if(process.env.TEST_IN_PROCESS==='true'){
@@ -70,6 +71,14 @@ check('Reset token cannot be reused',(await call('/api/auth/reset-password',{met
 check('Reset revokes old sessions',(await call('/api/records',{cookie:b.cookie})).status===401);
 check('New password authenticates',(await call('/api/auth/sign-in/email',{method:'POST',body:{email:b.email,password:'New-Test-Password2026!'}})).status===200);
 check('Unsigned Stripe webhook denied',[400,503].includes((await call('/api/webhooks/stripe',{method:'POST',body:{type:'customer.subscription.updated'}})).status));
+const doomed=await call('/api/records',{method:'POST',cookie:a.cookie,body:{kind:'lead',data:{id:'external-delete',name:'Lead removido',score:40}}});
+const linked=await call('/api/records',{method:'POST',cookie:a.cookie,body:{kind:'event',data:{...eventData,leadId:doomed.data.id}}});
+check('Deleting lead succeeds',(await call(`/api/records?id=${doomed.data.id}`,{method:'DELETE',cookie:a.cookie})).status===200);
+check('Deleted lead is unlinked from events',(await db.workspaceRecord.findUnique({where:{id:linked.data.id}})).data.leadId==='');
+check('Unlinked event can still be edited',(await call('/api/records',{method:'POST',cookie:a.cookie,body:{id:linked.data.id,kind:'event',data:{...eventData,leadId:'',done:true}}})).status===200);
+for(let i=0;i<102;i++)await db.workspaceRecord.create({data:{userId:a.id,kind:'search',data:{id:'s'+i,createdAt:new Date().toISOString(),query:'q',companies:[]}}});
+check('New search is saved',(await call('/api/records',{method:'POST',cookie:a.cookie,body:{kind:'search',data:{id:'latest',createdAt:new Date().toISOString(),query:'q',companies:[]}}})).status===201);
+check('Search history is capped',(await db.workspaceRecord.count({where:{userId:a.id,kind:'search'}}))===100);
 check('Logout succeeds',(await call('/api/auth/sign-out',{method:'POST',cookie:a.cookie,body:{}})).status===200);
 check('Logged-out session no longer works',(await call('/api/records',{cookie:a.cookie})).status===401);
 fs.writeFileSync('security-test-results.json',JSON.stringify({date:new Date().toISOString(),tests},null,2));

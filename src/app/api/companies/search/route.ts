@@ -10,6 +10,8 @@ export const dynamic = "force-dynamic";
 export async function GET(request: NextRequest) {
   const user = await currentUser();
   if (!user) return NextResponse.json({ok:false,message:"Entre para pesquisar."},{status:401});
+  // A busca consome cota paga; links de outros sites não podem dispará-la com o cookie do usuário.
+  if (request.headers.get("sec-fetch-site") === "cross-site") return NextResponse.json({ok:false,message:"Origem inválida."},{status:403});
   if (!await canWrite(user)) return NextResponse.json({ok:false,message:"Ative sua assinatura em Meu plano para pesquisar."},{status:402});
   const params = request.nextUrl.searchParams;
   const query = params.get("q")?.trim() ?? "";
@@ -26,6 +28,8 @@ export async function GET(request: NextRequest) {
   try {
     const key = 'places:'+user.id+':'+new Date().toISOString().slice(0,10);
     const cap = Number(process.env.SEARCH_DAILY_LIMIT || 20);
+    // Remove as cotas de dias anteriores deste usuário; só a do dia atual importa.
+    await prisma.rateLimit.deleteMany({where:{key:{startsWith:'places:'+user.id+':',not:key}}});
     await prisma.rateLimit.upsert({where:{key},create:{key,count:0,lastRequest:BigInt(Date.now())},update:{}});
     const quota=await prisma.rateLimit.updateMany({where:{key,count:{lt:cap}},data:{count:{increment:1},lastRequest:BigInt(Date.now())}});
     if(!quota.count)return NextResponse.json({ok:false,message:"Você atingiu a cota diária de buscas. Tente amanhã."},{status:429});

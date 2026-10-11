@@ -78,6 +78,8 @@ A receita exibida no admin é estimativa: assinaturas ativas × R$ 50, antes de 
 - Defina BETTER_AUTH_URL com seu domínio HTTPS e gere um novo BETTER_AUTH_SECRET.
 - Configure as integrações e use `BILLING_ENABLED=true` e `REQUIRE_EMAIL_VERIFICATION=true`.
 - Execute `npm ci`, `npm run db:deploy` e `npm run build`; inicie com `npm start`.
+- Na Vercel, as migrations rodam apenas nos deploys de produção (`VERCEL_ENV=production`). Deploys de preview só compilam, para não alterar o banco de produção caso compartilhem o mesmo `DATABASE_URL`.
+- O login Google só é vinculado a uma conta de e-mail/senha já existente depois que esse e-mail for confirmado. Sem `REQUIRE_EMAIL_VERIFICATION=true` e Resend configurado, quem se cadastrou com senha não consegue entrar também pelo Google (a tela de login explica o motivo).
 - Não envie `.env` ao Git. Use o gerenciador de segredos da hospedagem.
 - O proxy deve preservar o IP real do cliente e rejeitar cabeçalhos de encaminhamento forjados. Better Auth usa limitação de tentativas persistida no banco; sem IP confiável, o limite pode ser compartilhado entre clientes.
 - O build usa Webpack e workers por threads para ser reproduzível no ambiente usado na entrega.
@@ -103,13 +105,18 @@ Consulte `VALIDACAO.md` para os testes executados e as integrações ainda não 
 Os testes de segurança criam usuários e registros próprios. Execute apenas em banco local de testes, nunca em produção. Após compilar, no PowerShell:
 
 ```powershell
-$env:TEST_DATABASE_URL = 'postgresql://usuario:senha@localhost:5433/banco_de_testes'
+docker compose exec postgres psql -U bizpeek -d bizpeek -c "CREATE DATABASE bizpeek_test"
+$env:DATABASE_URL = 'postgresql://bizpeek:SENHA@localhost:5433/bizpeek_test'
+$env:DIRECT_URL = $env:DATABASE_URL
+$env:TEST_DATABASE_URL = $env:DATABASE_URL
 $env:TEST_BASE_URL = 'http://localhost:3000'
 $env:TEST_IN_PROCESS = 'true'
+$env:BILLING_ENABLED = 'false'
+npx prisma migrate deploy
 node --env-file=.env scripts/test-security.mjs
 ```
 
-DATABASE_URL no `.env` deve apontar para o mesmo banco de testes. O modo direto executa os handlers compilados com o contexto de requisição do Next.js, sem precisar abrir uma porta HTTP. Para rodar contra o servidor, remova TEST_IN_PROCESS e inicie o aplicativo no endereço TEST_BASE_URL.
+Variáveis definidas no terminal têm prioridade sobre o `.env`, então o banco de desenvolvimento não é tocado. `BILLING_ENABLED=false` é obrigatório: o teste ativa a cobrança apenas no trecho que verifica assinaturas. Se aparecer erro 429 ao repetir o teste em seguida, limpe os limites de tentativas do banco de testes: `docker compose exec postgres psql -U bizpeek -d bizpeek_test -c 'DELETE FROM "rateLimit"'`. O modo direto executa os handlers compilados com o contexto de requisição do Next.js, sem precisar abrir uma porta HTTP. Para rodar contra o servidor, remova TEST_IN_PROCESS e inicie o aplicativo no endereço TEST_BASE_URL.
 
 ## Referências técnicas
 

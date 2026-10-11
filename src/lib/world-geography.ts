@@ -64,6 +64,7 @@ export async function getWorldCountries() {
 
 export async function getWorldCountry(code: string): Promise<WorldCountry | null> {
   const normalized = code.toUpperCase();
+  if (!/^[A-Z]{2}$/.test(normalized)) return null;
   const payload = await getJson<WorldCountry[]>(`countries/${encodeURIComponent(normalized)}.json`);
   return payload.find((country) => country.iso2?.toUpperCase() === normalized) ?? payload[0] ?? null;
 }

@@ -7,6 +7,8 @@ import { prisma } from "@/lib/prisma";
 import { stages } from "@/lib/crm-types";
 import { daySchema, paymentPlanSchema } from "@/lib/payment-plan";
 
+const MAX_RECORDS_PER_USER = 20000;
+const SEARCH_HISTORY_LIMIT = 100;
 const text = z.string().max(10000);
 const company = z
   .object({
@@ -155,13 +157,35 @@ export async function POST(request: Request) {
         );
       await recordCompletedContact();
       const updated = await prisma.workspaceRecord.findFirst({
-          where: { id: body.id, userId: user.id },
-        });
+        where: { id: body.id, userId: user.id },
+      });
       return NextResponse.json(updated);
     }
+    if (
+      (await prisma.workspaceRecord.count({ where: { userId: user.id } })) >=
+      MAX_RECORDS_PER_USER
+    )
+      return NextResponse.json(
+        { error: "Limite de registros atingido. Exclua itens antigos." },
+        { status: 409 },
+      );
     const created = await prisma.workspaceRecord.create({
       data: { userId: user.id, kind: body.kind, data },
     });
+    if (body.kind === "search") {
+      // Cada busca guarda até 60 empresas; sem limite o histórico cresce sem fim
+      // e é carregado inteiro em toda página.
+      const stale = await prisma.workspaceRecord.findMany({
+        where: { userId: user.id, kind: "search" },
+        orderBy: { createdAt: "desc" },
+        skip: SEARCH_HISTORY_LIMIT,
+        select: { id: true },
+      });
+      if (stale.length)
+        await prisma.workspaceRecord.deleteMany({
+          where: { userId: user.id, id: { in: stale.map((r) => r.id) } },
+        });
+    }
     await recordCompletedContact();
     return NextResponse.json(created, { status: 201 });
   } catch {
@@ -193,6 +217,27 @@ export async function DELETE(request: Request) {
   const result = await prisma.workspaceRecord.deleteMany({
     where: { id, userId: user.id },
   });
+  if (result.count) {
+    // Compromissos de um lead excluído continuam na agenda, sem o vínculo;
+    // caso contrário não poderiam mais ser editados ("Lead não encontrado").
+    const linked = await prisma.workspaceRecord.findMany({
+      where: {
+        userId: user.id,
+        kind: "event",
+        data: { path: ["leadId"], equals: id },
+      },
+    });
+    for (const event of linked)
+      await prisma.workspaceRecord.updateMany({
+        where: { id: event.id, userId: user.id },
+        data: {
+          data: {
+            ...(event.data as Record<string, Prisma.JsonValue>),
+            leadId: "",
+          } as Prisma.InputJsonValue,
+        },
+      });
+  }
   return NextResponse.json(
     { ok: Boolean(result.count) },
     { status: result.count ? 200 : 404 },

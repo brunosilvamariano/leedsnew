@@ -49,6 +49,8 @@ function isPrivateIp(address: string) {
 
   const mapped = normalized.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/)?.[1];
   if (mapped) return isPrivateIpv4(mapped);
+  // IPv4 mapeado em hexadecimal (::ffff:7f00:1) e prefixo NAT64 apontam para IPv4.
+  if (normalized.startsWith("::ffff:") || normalized.startsWith("64:ff9b:")) return true;
 
   return (
     normalized === "::" ||
@@ -112,6 +114,21 @@ async function fetchPublicWebsite(value: string) {
   return null;
 }
 
+async function readLimitedText(response: Response, maxChars: number) {
+  // Lê só o início da página; um site enorme não deve consumir memória do servidor.
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  while (text.length < maxChars) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    text += decoder.decode(value, { stream: true });
+  }
+  await reader.cancel().catch(() => {});
+  return text.slice(0, maxChars);
+}
+
 export async function inspectWebsite(url?: string): Promise<WebsiteSignals> {
   if (!url) return {};
 
@@ -122,7 +139,7 @@ export async function inspectWebsite(url?: string): Promise<WebsiteSignals> {
     const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
     if (contentType && !contentType.includes("text/html") && !contentType.includes("application/xhtml+xml")) return {};
 
-    const html = (await response.text()).slice(0, 650_000);
+    const html = await readLimitedText(response, 650_000);
     const instagramUrl = html.match(/https?:\/\/(?:www\.)?instagram\.com\/[A-Za-z0-9._-]+/i)?.[0];
     const whatsappUrl = html.match(/https?:\/\/(?:wa\.me\/\d{10,15}|(?:api\.)?whatsapp\.com\/[^"'\s<>]+)/i)?.[0];
     const mailto = html.match(/mailto:([^?"'\s<>]+)/i)?.[1];

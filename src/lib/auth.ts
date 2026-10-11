@@ -42,8 +42,10 @@ export const auth = betterAuth({
   account: {
     accountLinking: {
       enabled: true,
+      // Contas locais só são vinculadas ao Google depois de confirmar o e-mail.
+      // Sem isso, quem cadastrasse primeiro o e-mail de outra pessoa com senha
+      // continuaria com acesso à conta após o dono entrar pelo Google.
       trustedProviders: ["google"],
-      requireLocalEmailVerified: false,
     },
   },
   socialProviders:
@@ -62,6 +64,20 @@ export const auth = betterAuth({
     },
   },
   session: { expiresIn: 60 * 60 * 24 * 7, updateAge: 60 * 60 * 24 },
+  databaseHooks: {
+    session: {
+      create: {
+        // Contas suspensas não recebem novas sessões (e-mail/senha ou Google).
+        before: async (session) => {
+          const owner = await prisma.user.findUnique({
+            where: { id: session.userId },
+            select: { suspended: true },
+          });
+          return owner?.suspended ? false : undefined;
+        },
+      },
+    },
+  },
   rateLimit: {
     enabled: true,
     storage: "database",

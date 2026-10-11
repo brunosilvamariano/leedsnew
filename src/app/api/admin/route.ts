@@ -76,14 +76,17 @@ export async function PATCH(request: Request) {
         { error: "Não é possível alterar essa conta." },
         { status: 400 },
       );
-    await prisma.user.update({
+    const result = await prisma.user.updateMany({
       where: { id: body.id },
       data: {
         role: body.role,
         ...(body.role === "ADMIN" ? { suspended: false } : {}),
       },
     });
-    return NextResponse.json({ ok: true });
+    return NextResponse.json(
+      { ok: Boolean(result.count) },
+      { status: result.count ? 200 : 404 },
+    );
   }
   if (body.action === "trial") {
     if (body.id === user.id)

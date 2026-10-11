@@ -8,13 +8,21 @@ export function AuthScreen({
   mode,
   google = false,
   token = "",
+  error = "",
 }: {
   mode: "login" | "register" | "forgot" | "reset";
   google?: boolean;
   token?: string;
+  error?: string;
 }) {
   const [busy, setBusy] = useState(false),
-    [message, setMessage] = useState(""),
+    [message, setMessage] = useState(() =>
+      error === "account_not_linked"
+        ? "Já existe uma conta com esse e-mail. Entre com e-mail e senha e confirme o e-mail para usar também o Google."
+        : error
+          ? "Não foi possível entrar com o Google. Tente novamente."
+          : "",
+    ),
     [show, setShow] = useState(false);
   const titles = {
     login: "Seu próximo negócio\ncomeça aqui.",
@@ -182,6 +190,7 @@ export function AuthScreen({
                     const r = await authClient.signIn.social({
                       provider: "google",
                       callbackURL: "/dashboard",
+                      errorCallbackURL: "/login",
                     });
                     if (r.error)
                       setMessage("Não foi possível conectar ao Google.");
