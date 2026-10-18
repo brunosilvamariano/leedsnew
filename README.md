@@ -74,7 +74,7 @@ A receita exibida no admin é estimativa: assinaturas ativas × R$ 50, antes de 
 ## Colocar em produção
 
 - Use PostgreSQL persistente com backup e uma URL adequada ao provedor. O Docker incluso é para desenvolvimento local.
-- No Neon, configure `DATABASE_URL` com o endereço com pooler (host com `-pooler`) e `DIRECT_URL` com o endereço direto, usado pelas migrations. No ambiente local, as duas apontam para o mesmo banco do Docker.
+- No Neon, configure `DATABASE_URL` com a string de conexão do banco de produção. No ambiente local, ela aponta para o PostgreSQL do Docker.
 - Defina BETTER_AUTH_URL com seu domínio HTTPS e gere um novo BETTER_AUTH_SECRET.
 - Configure as integrações e use `BILLING_ENABLED=true` e `REQUIRE_EMAIL_VERIFICATION=true`.
 - Execute `npm ci`, `npm run db:deploy` e `npm run build`; inicie com `npm start`.
@@ -107,7 +107,6 @@ Os testes de segurança criam usuários e registros próprios. Execute apenas em
 ```powershell
 docker compose exec postgres psql -U bizpeek -d bizpeek -c "CREATE DATABASE bizpeek_test"
 $env:DATABASE_URL = 'postgresql://bizpeek:SENHA@localhost:5433/bizpeek_test'
-$env:DIRECT_URL = $env:DATABASE_URL
 $env:TEST_DATABASE_URL = $env:DATABASE_URL
 $env:TEST_BASE_URL = 'http://localhost:3000'
 $env:TEST_IN_PROCESS = 'true'
