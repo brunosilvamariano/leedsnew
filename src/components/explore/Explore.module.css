@@ -1108,8 +1108,8 @@
 }
 
 .contactIcon[data-icon="mail"] {
-  background: #f0ebf8;
-  color: #7758a6;
+  background: #ebf2f8;
+  color: #587fa6;
 }
 
 .contactIcon svg {
@@ -1676,7 +1676,7 @@
   padding: 0 15px;
   border: 0;
   border-radius: 11px;
-  background: #7760db;
+  background: #1677e8;
   color: white;
   font-size: 12px;
   font-weight: 650;
@@ -1688,7 +1688,7 @@
 }
 
 .liveSearchButton:hover:not(:disabled) {
-  background: #6550c4;
+  background: #0f68d3;
 }
 
 .liveSearchButton:disabled {

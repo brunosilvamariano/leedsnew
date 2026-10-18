@@ -5,7 +5,7 @@ import { useRecords, saveRecord, removeRecord } from "@/lib/records-client";
 import { Empty, Modal } from "./Shared";
 import { noteDay } from "@/lib/calendar-dates";
 const colors = {
-  violet: "#d6c4eb",
+  violet: "#c4d7eb",
   mint: "#c6e1ce",
   peach: "#efd3b7",
   blue: "#cad9f0",

@@ -1,4 +1,5 @@
 "use client";
+import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
 import { authClient } from "@/lib/auth-client";
@@ -25,7 +26,7 @@ export function AuthScreen({
     ),
     [show, setShow] = useState(false);
   const titles = {
-    login: "Seu próximo negócio\ncomeça aqui.",
+    login: "Seu próximo negócio\ncomeça aqui.",
     register: "Vamos criar\ngrandes conexões.",
     forgot: "Vamos recuperar\nseu acesso.",
     reset: "Um novo começo,\numa nova senha.",
@@ -94,7 +95,15 @@ export function AuthScreen({
       <EntryShowcase />
       <section className="auth-form-side">
         <div className="auth-box">
-          <span className="eyebrow">SEU ESPAÇO PARA CRESCER</span>
+          <div className="auth-brand">
+            <Image
+              src="/logo/bizpeek-logo.png"
+              alt="BizPeek"
+              width={1254}
+              height={1254}
+              priority
+            />
+          </div>
           <h2 style={{ whiteSpace: "pre-line" }}>{titles[mode]}</h2>
           <p>
             {mode === "login"
@@ -180,7 +189,7 @@ export function AuthScreen({
           </form>
           {(mode === "login" || mode === "register") && (
             <>
-              <div className="auth-divider">ou continue com Google</div>
+              <div className="auth-divider">ou</div>
               <button
                 className="google-button"
                 disabled={!google || busy}

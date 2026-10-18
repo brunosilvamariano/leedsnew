@@ -1,12 +1,12 @@
 :root {
-  --brand-50: #eef7ff;
-  --brand-100: #dceeff;
-  --brand-200: #b9dcff;
-  --brand-300: #86c3ff;
-  --brand-400: #4ba5ff;
-  --brand-500: #1677ff;
-  --brand-600: #0b63e6;
-  --brand-700: #0a52bd;
+  --brand-50: #eaf3ff;
+  --brand-100: #d8eaff;
+  --brand-200: #b8d9ff;
+  --brand-300: #83bdff;
+  --brand-400: #469cff;
+  --brand-500: #1677e8;
+  --brand-600: #0f68d3;
+  --brand-700: #0c56b2;
   --brand-800: #0d458f;
   --brand-900: #113b70;
 
@@ -14,32 +14,35 @@
   --blue-soft: #dbeeff;
   --blue-electric: #1683ff;
   --cyan: #27b7ff;
-  --navy: #0d2340;
+  --teal: #19a89d;
+  --teal-soft: #e8f8f6;
+  --navy: #0f2744;
 
-  --bg: #eef4f9;
+  --bg: #f6f8fb;
   --surface: #ffffff;
-  --surface-soft: #f3f7fa;
-  --surface-strong: #e8eef3;
-  --surface-ice: #f7fbfe;
+  --surface-soft: #f4f7fb;
+  --surface-strong: #eaf0f6;
+  --surface-ice: #f8fbff;
 
-  --text-primary: #0d1f35;
-  --text-secondary: #5c6f83;
+  --text-primary: #0f2744;
+  --text-secondary: #66758a;
   --text-muted: #91a0ae;
   --text-inverse: #ffffff;
 
-  --border: #dfe7ee;
-  --border-strong: #ccd8e3;
+  --border: #e3e9f1;
+  --border-strong: #ced9e6;
 
-  --success: #20a66a;
+  --success: #22a06b;
   --success-soft: #e9f8f1;
-  --warning: #f3a51d;
+  --warning: #e69b24;
   --warning-soft: #fff5df;
   --danger: #e45469;
   --danger-soft: #fff0f3;
   --instagram: #ef4f8a;
   --whatsapp: #23b968;
   --orange: #ff9f2f;
-  --purple: #7b61ff;
+  /* Alias mantido para componentes antigos; visualmente usa o azul da marca. */
+  --purple: #1677e8;
 
   --space-1: .25rem;
   --space-2: .5rem;
@@ -61,10 +64,10 @@
   --radius-3xl: 1.75rem;
   --radius-full: 999px;
 
-  --shadow-xs: 0 1px 2px rgb(13 35 64 / .025);
-  --shadow-sm: 0 8px 24px rgb(13 35 64 / .055);
-  --shadow-card: 0 12px 38px rgb(63 103 139 / .075);
-  --shadow-float: 0 24px 60px rgb(13 35 64 / .16);
+  --shadow-xs: 0 1px 2px rgb(15 39 68 / .035);
+  --shadow-sm: 0 10px 28px rgb(15 39 68 / .065);
+  --shadow-card: 0 16px 42px rgb(38 79 119 / .09);
+  --shadow-float: 0 28px 70px rgb(15 39 68 / .18);
 
   --motion-fast: 120ms;
   --motion-base: 180ms;

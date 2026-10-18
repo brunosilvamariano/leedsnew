@@ -1,3 +1,7 @@
+# Mantém a identidade original do projeto e, portanto, reutiliza o volume
+# prospect_bizpeek_postgres_data mesmo após a pasta ter sido renomeada.
+name: prospect
+
 services:
   postgres:
     image: postgres:17-alpine

@@ -27,14 +27,14 @@
   }
 }
 .page {
-  background: #faf9fd;
-  color: #30283f;
+  background: #f9fbfd;
+  color: #28333f;
   font-family: Inter, "Segoe UI", sans-serif;
   line-height: 1.6;
 }
 .page a:focus-visible,
 .page summary:focus-visible {
-  outline: 3px solid #7760db;
+  outline: 3px solid #1677e8;
   outline-offset: 5px;
 }
 .header,
@@ -58,7 +58,7 @@
   white-space: nowrap;
 }
 .brand span {
-  color: #9271de;
+  color: #71a7de;
 }
 .header nav {
   display: flex;
@@ -68,7 +68,7 @@
   font-weight: 600;
 }
 .login {
-  border: 1px solid #ddd4ee;
+  border: 1px solid #d4e1ee;
   padding: 9px 24px;
   border-radius: 9px;
 }
@@ -85,7 +85,7 @@
   font-size: 10px;
   letter-spacing: 2.3px;
   font-weight: 700;
-  color: #7756bd;
+  color: #5689bd;
   margin: 0 0 22px;
 }
 .hero h1 {
@@ -96,7 +96,7 @@
 }
 .hero em {
   font-style: normal;
-  color: #9774ce;
+  color: #74a1ce;
 }
 .intro {
   color: #70677e;
@@ -116,14 +116,14 @@
   justify-content: center;
   align-items: center;
   border-radius: 10px;
-  background: #7656cb;
+  background: #5690cb;
   color: white;
   padding: 14px 24px;
   font-weight: 700;
   box-shadow: 0 5px 15px #7157b81a;
 }
 .primary:hover {
-  background: #6549b5;
+  background: #497fb5;
 }
 .small {
   font-size: 12px;
@@ -131,8 +131,8 @@
   line-height: 1.8;
 }
 .preview {
-  background: #eee7f7;
-  border: 1px solid #dfd3ed;
+  background: #e7eff7;
+  border: 1px solid #d3e0ed;
   border-radius: 24px;
   padding: 28px;
   box-shadow: 0 25px 65px #654a9612;
@@ -147,7 +147,7 @@
 .previewTop > span {
   font-size: 8px;
   letter-spacing: 1.5px;
-  color: #79638f;
+  color: #63798f;
 }
 .previewTitle {
   font-size: 28px;
@@ -156,7 +156,7 @@
   margin: 35px 0;
 }
 .previewTitle strong {
-  color: #8160aa;
+  color: #6085aa;
 }
 .columns {
   display: grid;
@@ -166,7 +166,7 @@
 .columns h3 {
   font-size: 10px;
   font-weight: 600;
-  color: #726082;
+  color: #607182;
 }
 .mockCard {
   background: #ffffffd9;
@@ -178,9 +178,9 @@
 .mockCard > span {
   font-size: 8px;
   border-radius: 5px;
-  background: #eee7f7;
+  background: #e7eff7;
   padding: 4px 6px;
-  color: #705388;
+  color: #536d88;
 }
 .mockCard strong {
   display: block;
@@ -195,14 +195,14 @@
 .mockCard hr {
   border: 0;
   height: 4px;
-  background: #ece6f3;
+  background: #e6edf3;
   width: 65%;
   border-radius: 5px;
   margin: 15px 0;
 }
 .mockCard small {
   font-size: 8px;
-  color: #795c9a;
+  color: #5c7b9a;
 }
 .reminder {
   display: flex;
@@ -216,7 +216,7 @@
 }
 .reminder strong {
   font-size: 12px;
-  color: #51425f;
+  color: #42505f;
 }
 .reminder p {
   font-size: 10px;
@@ -242,8 +242,8 @@
 }
 .number {
   font-size: 12px;
-  color: #805bbd;
-  border-bottom: 1px solid #d9cce9;
+  color: #5b8cbd;
+  border-bottom: 1px solid #ccdbe9;
   display: block;
   padding-bottom: 18px;
 }
@@ -262,12 +262,12 @@
   grid-template-columns: 1fr 1fr;
   gap: 100px;
   align-items: center;
-  border-top: 1px solid #e7dfef;
-  border-bottom: 1px solid #e7dfef;
+  border-top: 1px solid #dfe7ef;
+  border-bottom: 1px solid #dfe7ef;
 }
 .price {
   background: white;
-  border: 1px solid #dacbeb;
+  border: 1px solid #cbdbeb;
   border-radius: 22px;
   padding: 38px;
 }
@@ -292,7 +292,7 @@
   list-style: none;
   margin: 28px 0;
   font-size: 13px;
-  color: #655a73;
+  color: #5a6673;
 }
 .price li {
   margin: 13px 0;
@@ -304,7 +304,7 @@
   max-width: 840px;
 }
 .faq details {
-  border-bottom: 1px solid #e6deee;
+  border-bottom: 1px solid #dee6ee;
   padding: 20px 0;
 }
 .faq summary {
@@ -318,7 +318,7 @@
   max-width: 710px;
 }
 .contact {
-  background: #eee7f7;
+  background: #e7eff7;
   border-radius: 22px;
   display: flex;
   align-items: center;
@@ -329,7 +329,7 @@
   font-size: 28px;
 }
 .contact > a {
-  color: #62449e;
+  color: #44719e;
   text-decoration: underline;
   overflow-wrap: anywhere;
 }
@@ -373,7 +373,7 @@
 }
 .legal a {
   text-decoration: underline;
-  color: #62449e;
+  color: #44719e;
 }
 .legal p {
   color: #665b73;
