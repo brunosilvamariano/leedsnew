@@ -324,6 +324,7 @@ export async function searchGooglePlaces({
       websiteStatus: site?.status,
       websiteHealth: site?.health,
       websiteIssues: site?.issues,
+      websiteNote: site?.note,
     } satisfies Company;
   });
 

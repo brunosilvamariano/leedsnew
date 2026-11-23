@@ -4,6 +4,8 @@ import { extractContactSignals } from "../src/lib/website-signals.ts";
 
 type Case = { name: string; kind: "instagram" | "whatsapp" | "email"; html: string; expect?: string };
 const cases: Case[] = [
+  { kind: "whatsapp", name: "Site real (Aviz, Elementor): wa.me com ?text=", html: `<a class="elementor-button" href="https://wa.me/5547999192061?text=%20Oi%2C%20estou%20navegando%20no%20seu%20site">Falar com a Aviz</a>`, expect: "+5547999192061" },
+  { kind: "instagram", name: "Site real (Aviz, Elementor): perfil com barra final", html: `<a href="https://www.instagram.com/avizcontabilidade/" target="_blank"><i class="fab fa-instagram"></i></a><a href="https://www.facebook.com/avizcontabilidade">`, expect: "@avizcontabilidade" },
   { kind: "whatsapp", name: "Link wa.me simples", html: `<a href="https://wa.me/351912345678">`, expect: "+351912345678" },
   { kind: "whatsapp", name: "wa.me com +", html: `<a href="https://wa.me/+351912345678">`, expect: "+351912345678" },
   { kind: "whatsapp", name: "api.whatsapp.com/send?phone=", html: `<a href="https://api.whatsapp.com/send?phone=351912345678&text=Ola">`, expect: "+351912345678" },

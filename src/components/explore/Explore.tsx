@@ -210,6 +210,8 @@ export function Explore() {
   });
   const [siteFilter, setSiteFilter] = useState<SiteFilter>("any");
   const [diagnosisCopied, setDiagnosisCopied] = useState(false);
+  const [reinspecting, setReinspecting] = useState(false);
+  const [reinspectMessage, setReinspectMessage] = useState("");
   const [view, setView] = useState<ViewMode>("list");
   const [sort, setSort] = useState("score");
   const [selected, setSelected] = useState<Company | null>(null);
@@ -230,6 +232,10 @@ export function Explore() {
   const [applied, setApplied] = useState<AppliedSearch | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const resultsScrollRef = useRef<HTMLDivElement | null>(null);
+  const selectedId = selected?.id;
+  useEffect(() => {
+    setReinspectMessage("");
+  }, [selectedId]);
 
   const selectedCountry = useMemo(
     () => countries.find((item) => item.code === countryCode),
@@ -501,6 +507,62 @@ export function Explore() {
       );
     } finally {
       setSearching(false);
+    }
+  };
+
+  /** Reanalisa só o site (sem gastar busca do Google) e atualiza a empresa na lista. */
+  const reinspectSite = async (company: Company) => {
+    if (!company.website) return;
+    setReinspecting(true);
+    setReinspectMessage("");
+    try {
+      const params = new URLSearchParams({
+        url: externalUrl(company.website, "site"),
+        country: company.countryCode ?? countryCode,
+      });
+      const response = await fetch(`/api/companies/inspect?${params.toString()}`, { cache: "no-store" });
+      const payload = (await response.json()) as {
+        ok: boolean;
+        message?: string;
+        signals?: {
+          instagram?: string;
+          whatsapp?: string;
+          email?: string;
+          site?: { status: Company["websiteStatus"]; health?: number; issues: { code: string; label: string }[]; note?: string };
+        };
+      };
+      if (!response.ok || !payload.ok || !payload.signals) throw new Error(payload.message || "Não foi possível reanalisar.");
+      const { signals } = payload;
+      const updated: Company = {
+        ...company,
+        instagram: signals.instagram ?? company.instagram,
+        whatsapp: signals.whatsapp ?? company.whatsapp,
+        whatsappLikely: signals.whatsapp ?? company.whatsapp ? undefined : company.whatsappLikely,
+        email: signals.email ?? company.email,
+        websiteStatus: signals.site?.status,
+        websiteHealth: signals.site?.health,
+        websiteIssues: signals.site?.issues,
+        websiteNote: signals.site?.note,
+        updatedAt: "Reanalisado agora",
+      };
+      setLiveCompanies((current) => current.map((item) => (item.id === company.id ? updated : item)));
+      setSelected(updated);
+      const found = [
+        signals.instagram ? "Instagram" : "",
+        signals.whatsapp ? "WhatsApp" : "",
+        signals.email ? "e-mail" : "",
+      ].filter(Boolean);
+      setReinspectMessage(
+        signals.site?.status === "ok"
+          ? found.length
+            ? `Encontrado: ${found.join(", ")}.`
+            : "Site analisado: nenhum Instagram, WhatsApp ou e-mail no site."
+          : signals.site?.note ?? signals.site?.issues[0]?.label ?? "Não foi possível abrir o site.",
+      );
+    } catch (error) {
+      setReinspectMessage(error instanceof Error ? error.message : "Não foi possível reanalisar.");
+    } finally {
+      setReinspecting(false);
     }
   };
 
@@ -1289,7 +1351,10 @@ export function Explore() {
               {!selected.website ? (
                 <InfoRow label="Situação" value="Sem site próprio: oportunidade de site novo" success />
               ) : selected.websiteStatus === "unknown" || (selected.websiteStatus !== "unreachable" && typeof selected.websiteHealth !== "number") ? (
-                <InfoRow label="Situação" value="Não foi possível analisar (o site bloqueou a verificação ou é de uma busca antiga)" />
+                <InfoRow
+                  label="Situação"
+                  value={selected.websiteNote ?? "Não analisado (busca feita antes da atualização: repita a busca)"}
+                />
               ) : (
                 <>
                   <InfoRow
@@ -1311,6 +1376,9 @@ export function Explore() {
                   )}
                 </>
               )}
+              {selected.website && reinspectMessage && (
+                <p className={styles.reinspectMessage} role="status">{reinspectMessage}</p>
+              )}
               {selected.website && (
                 <div className={styles.siteActions}>
                   <a
@@ -1320,6 +1388,10 @@ export function Explore() {
                   >
                     Testar no PageSpeed <Icon name="arrowUpRight" />
                   </a>
+                  <button type="button" disabled={reinspecting} onClick={() => void reinspectSite(selected)}>
+                    <Icon name="activity" />
+                    {reinspecting ? "Analisando..." : "Reanalisar site"}
+                  </button>
                   {selected.websiteIssues && selected.websiteIssues.length > 0 && (
                     <button type="button" onClick={() => void copyDiagnosis(selected)}>
                       <Icon name={diagnosisCopied ? "check" : "checklist"} />

@@ -3235,3 +3235,18 @@
   background: #f4fbf7;
   color: #3a9a6e;
 }
+
+.reinspectMessage {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: #f3f7fc;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.siteActions button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}

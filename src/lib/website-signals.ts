@@ -15,6 +15,8 @@ export type SiteCheck = {
   health?: number;
   issues: SiteIssue[];
   responseMs?: number;
+  /** Motivo quando o site não pôde ser analisado (ex.: recusou a análise automática). */
+  note?: string;
 };
 
 export type WebsiteSignals = {
@@ -223,7 +225,7 @@ async function validatePublicHttpUrl(value: string) {
   return parsed;
 }
 
-const FETCH_TIMEOUT_MS = 4000;
+const FETCH_TIMEOUT_MS = 7000;
 
 async function fetchPublicWebsite(value: string) {
   let current = await validatePublicHttpUrl(value);
@@ -233,8 +235,10 @@ async function fetchPublicWebsite(value: string) {
       redirect: "manual",
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; Prospect/0.5; +https://localhost)",
+        // Identificação honesta: um endereço "localhost" no agente parecia suspeito a alguns firewalls.
+        "User-Agent": "Mozilla/5.0 (compatible; BizPeek/1.0; verificação de presença digital)",
         Accept: "text/html,application/xhtml+xml",
+        "Accept-Language": "pt-PT,pt;q=0.9,en;q=0.8",
       },
       cache: "no-store",
     });
@@ -368,25 +372,36 @@ export function assessSiteQuality(html: string, finalUrl: URL, responseMs: numbe
   return { status: "ok", health: Math.max(0, 100 - penalty), issues, responseMs };
 }
 
+/** Repete uma vez quando a falha parece passageira (tempo esgotado ou ligação caiu). Recusas do site são respeitadas. */
 export async function inspectWebsite(url?: string, countryCode?: string): Promise<WebsiteSignals> {
   if (!url) return {};
+  const first = await inspectWebsiteOnce(url, countryCode);
+  const transient = first.site?.issues.some((issue) => issue.code === "unreachable" && /não respondeu|erro de ligação/.test(issue.label));
+  if (!transient) return first;
+  const second = await inspectWebsiteOnce(url, countryCode);
+  return second.site?.status === "ok" ? second : first;
+}
+
+async function inspectWebsiteOnce(url: string, countryCode?: string): Promise<WebsiteSignals> {
 
   const startedAt = Date.now();
   try {
     const result = await fetchPublicWebsite(url);
     const responseMs = Date.now() - startedAt;
-    if (!result) return { site: { status: "unknown", issues: [], responseMs } };
+    if (!result) return { site: { status: "unknown", issues: [], responseMs, note: "Redirecionamentos demais ao abrir o site" } };
     const { response, url: finalUrl } = result;
 
     if (!response.ok) {
       // 401/403/429 costumam ser proteção contra robôs: o site existe, só não deixou analisar.
-      if ([401, 403, 406, 429].includes(response.status)) return { site: { status: "unknown", issues: [], responseMs } };
+      if ([401, 403, 406, 429].includes(response.status)) {
+        return { site: { status: "unknown", issues: [], responseMs, note: `O site recusou a análise automática (erro ${response.status}). Abra o site para ver Instagram e WhatsApp.` } };
+      }
       return { site: unreachable(`Site responde com erro ${response.status}`, responseMs) };
     }
 
     const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
     if (contentType && !contentType.includes("text/html") && !contentType.includes("application/xhtml+xml")) {
-      return { site: { status: "unknown", issues: [], responseMs } };
+      return { site: { status: "unknown", issues: [], responseMs, note: "O endereço não abre uma página (não é HTML)" } };
     }
 
     const html = await readLimitedText(response, 650_000);
@@ -417,7 +432,7 @@ export async function inspectWebsite(url?: string, countryCode?: string): Promis
     const code = errorCode(error);
     const message = error instanceof Error ? error.message : "";
     // Endereços internos ou protocolos estranhos: não é um defeito do site, só não analisamos.
-    if (message.startsWith("UNSAFE_WEBSITE")) return { site: { status: "unknown", issues: [], responseMs } };
+    if (message.startsWith("UNSAFE_WEBSITE")) return { site: { status: "unknown", issues: [], responseMs, note: "Endereço interno ou inválido" } };
     if (code === "ENOTFOUND" || code === "EAI_AGAIN") return { site: unreachable("Domínio não responde (site fora do ar ou domínio expirado)", responseMs) };
     if (code === "TimeoutError" || code === "AbortError" || code === "UND_ERR_CONNECT_TIMEOUT") {
       return { site: unreachable(`Site não respondeu em ${FETCH_TIMEOUT_MS / 1000} s (muito lento ou fora do ar)`, responseMs) };

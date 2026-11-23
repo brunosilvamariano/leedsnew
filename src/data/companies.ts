@@ -37,4 +37,6 @@ export type Company = {
   /** Nota do site de 0 a 100 (100 = sem problemas encontrados). */
   websiteHealth?: number;
   websiteIssues?: { code: string; label: string }[];
+  /** Motivo quando o site não pôde ser analisado. */
+  websiteNote?: string;
 };
