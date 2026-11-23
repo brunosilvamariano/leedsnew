@@ -212,6 +212,7 @@ export function Explore() {
   const [diagnosisCopied, setDiagnosisCopied] = useState(false);
   const [reinspecting, setReinspecting] = useState(false);
   const [reinspectMessage, setReinspectMessage] = useState("");
+  const [batchProgress, setBatchProgress] = useState("");
   const [view, setView] = useState<ViewMode>("list");
   const [sort, setSort] = useState("score");
   const [selected, setSelected] = useState<Company | null>(null);
@@ -474,6 +475,7 @@ export function Explore() {
         city,
       };
       setLiveCompanies(companies);
+      setBatchProgress("");
       // Details open only after an explicit click/tap on a company.
       setSelected(null);
       setApplied(appliedSearch);
@@ -510,41 +512,46 @@ export function Explore() {
     }
   };
 
-  /** Reanalisa só o site (sem gastar busca do Google) e atualiza a empresa na lista. */
+  /** Reanalisa só o site (sem gastar busca do Google) e devolve a empresa atualizada. */
+  const fetchReinspection = async (company: Company) => {
+    const params = new URLSearchParams({
+      url: externalUrl(company.website ?? "", "site"),
+      country: company.countryCode ?? countryCode,
+    });
+    const response = await fetch(`/api/companies/inspect?${params.toString()}`, { cache: "no-store" });
+    const payload = (await response.json()) as {
+      ok: boolean;
+      message?: string;
+      signals?: {
+        instagram?: string;
+        whatsapp?: string;
+        email?: string;
+        site?: { status: Company["websiteStatus"]; health?: number; issues: { code: string; label: string }[]; note?: string };
+      };
+    };
+    if (!response.ok || !payload.ok || !payload.signals) throw new Error(payload.message || "Não foi possível reanalisar.");
+    const { signals } = payload;
+    const updated: Company = {
+      ...company,
+      instagram: signals.instagram ?? company.instagram,
+      whatsapp: signals.whatsapp ?? company.whatsapp,
+      whatsappLikely: signals.whatsapp ?? company.whatsapp ? undefined : company.whatsappLikely,
+      email: signals.email ?? company.email,
+      websiteStatus: signals.site?.status,
+      websiteHealth: signals.site?.health,
+      websiteIssues: signals.site?.issues,
+      websiteNote: signals.site?.note,
+      updatedAt: "Reanalisado agora",
+    };
+    return { updated, signals };
+  };
+
   const reinspectSite = async (company: Company) => {
     if (!company.website) return;
     setReinspecting(true);
     setReinspectMessage("");
     try {
-      const params = new URLSearchParams({
-        url: externalUrl(company.website, "site"),
-        country: company.countryCode ?? countryCode,
-      });
-      const response = await fetch(`/api/companies/inspect?${params.toString()}`, { cache: "no-store" });
-      const payload = (await response.json()) as {
-        ok: boolean;
-        message?: string;
-        signals?: {
-          instagram?: string;
-          whatsapp?: string;
-          email?: string;
-          site?: { status: Company["websiteStatus"]; health?: number; issues: { code: string; label: string }[]; note?: string };
-        };
-      };
-      if (!response.ok || !payload.ok || !payload.signals) throw new Error(payload.message || "Não foi possível reanalisar.");
-      const { signals } = payload;
-      const updated: Company = {
-        ...company,
-        instagram: signals.instagram ?? company.instagram,
-        whatsapp: signals.whatsapp ?? company.whatsapp,
-        whatsappLikely: signals.whatsapp ?? company.whatsapp ? undefined : company.whatsappLikely,
-        email: signals.email ?? company.email,
-        websiteStatus: signals.site?.status,
-        websiteHealth: signals.site?.health,
-        websiteIssues: signals.site?.issues,
-        websiteNote: signals.site?.note,
-        updatedAt: "Reanalisado agora",
-      };
+      const { updated, signals } = await fetchReinspection(company);
       setLiveCompanies((current) => current.map((item) => (item.id === company.id ? updated : item)));
       setSelected(updated);
       const found = [
@@ -564,6 +571,38 @@ export function Explore() {
     } finally {
       setReinspecting(false);
     }
+  };
+
+  /** Reanalisa, em lote, todos os sites desta busca que não puderam ser lidos. */
+  const reinspectFailed = async () => {
+    const targets = liveCompanies.filter((company) => company.website && company.websiteStatus !== "ok");
+    if (!targets.length) return;
+    let done = 0;
+    let recovered = 0;
+    let stopped = "";
+    setBatchProgress(`Reanalisando 0 de ${targets.length}...`);
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < targets.length && !stopped) {
+        const company = targets[cursor++];
+        try {
+          const { updated } = await fetchReinspection(company);
+          if (updated.websiteStatus === "ok") recovered += 1;
+          setLiveCompanies((current) => current.map((item) => (item.id === company.id ? updated : item)));
+        } catch (error) {
+          // Cota diária ou assinatura: não adianta continuar.
+          stopped = error instanceof Error ? error.message : "Não foi possível continuar.";
+        }
+        done += 1;
+        setBatchProgress(`Reanalisando ${done} de ${targets.length}...`);
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    setBatchProgress(
+      stopped
+        ? `Parou em ${done} de ${targets.length}: ${stopped}`
+        : `${recovered} de ${targets.length} sites foram lidos na nova tentativa.${recovered < targets.length ? " Os restantes recusam análise automática ou estão fora do ar." : ""}`,
+    );
   };
 
   const copyDiagnosis = async (company: Company) => {
@@ -604,6 +643,19 @@ export function Explore() {
   };
 
   const limitReached = searchMeta?.resultCount === searchMeta?.maxPerQuery;
+
+  // Cobertura da análise: quantos sites desta busca foram realmente lidos.
+  const siteCoverage = useMemo(() => {
+    const withSite = liveCompanies.filter((company) => company.website);
+    return {
+      total: withSite.length,
+      read: withSite.filter((company) => company.websiteStatus === "ok").length,
+      refused: withSite.filter((company) => company.websiteStatus === "unknown").length,
+      down: withSite.filter((company) => company.websiteStatus === "unreachable").length,
+      pending: withSite.filter((company) => !company.websiteStatus).length,
+    };
+  }, [liveCompanies]);
+  const failedSites = siteCoverage.total - siteCoverage.read;
   const cityDisabled =
     !countryCode ||
     regionsLoading ||
@@ -820,6 +872,22 @@ export function Explore() {
               : ""}
           </p>
         </div>
+        {applied && siteCoverage.total > 0 && (
+          <div className={styles.coverage} role="status">
+            <p>
+              <strong>Sites lidos: {siteCoverage.read} de {siteCoverage.total}</strong>
+              {siteCoverage.refused > 0 && ` · ${siteCoverage.refused} recusaram análise`}
+              {siteCoverage.down > 0 && ` · ${siteCoverage.down} fora do ar`}
+              {siteCoverage.pending > 0 && ` · ${siteCoverage.pending} sem análise (busca antiga)`}
+              {batchProgress && <span> · {batchProgress}</span>}
+            </p>
+            {failedSites > 0 && !batchProgress.startsWith("Reanalisando") && (
+              <button type="button" onClick={() => void reinspectFailed()}>
+                <Icon name="activity" /> Reanalisar os {failedSites} que falharam
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       <section className={styles.insightGrid} aria-label="Resumo da pesquisa">
