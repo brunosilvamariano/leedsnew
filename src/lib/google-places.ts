@@ -1,5 +1,6 @@
 import type { Company } from "@/data/companies";
 import { inspectWebsite, mapWithConcurrency, type WebsiteSignals } from "@/lib/website-signals";
+import { languageForCountry, localCountryName, locationConnector } from "@/lib/country-language";
 
 const GOOGLE_TEXT_SEARCH_URL = "https://places.googleapis.com/v1/places:searchText";
 const MAX_RESULTS = 60;
@@ -70,6 +71,13 @@ function opportunityScore(place: GooglePlace, signals: WebsiteSignals) {
   // Potencial mede a oportunidade de melhoria digital. Canais de contato
   // aumentam a viabilidade da abordagem, mas não transformam maturidade em necessidade.
   if (!website) score += 35;
+  else if (signals.site?.status === "unreachable") score += 32;
+  else if (typeof signals.site?.health === "number") {
+    // Site fraco é quase tão bom quanto não ter site: o cliente já entende o valor e o resultado é ruim.
+    if (signals.site.health < 50) score += 28;
+    else if (signals.site.health < 70) score += 18;
+    else if (signals.site.health < 85) score += 8;
+  }
   if (!signals.instagram) score += 12;
   if (!signals.whatsapp) score += 8;
   if (!signals.email) score += 8;
@@ -167,13 +175,17 @@ export async function searchGooglePlaces({
   const apiKey = process.env.GOOGLE_PLACES_API_KEY;
   if (!apiKey) throw new Error("GOOGLE_PLACES_API_KEY_NOT_CONFIGURED");
 
-  const location = [city, region, countryName].filter(Boolean).join(", ");
-  const textQuery = [query || "empresas", location].filter(Boolean).join(" em ");
+  // Busca no idioma do país: "pulizia divani a Milano, Lombardia, Italia" acha muito mais que a versão em português.
+  const languageCode = languageForCountry(countryCode);
+  const localCountry = localCountryName(countryCode, languageCode, countryName);
+  const location = [city, region, localCountry].filter(Boolean).join(", ");
+  const connector = locationConnector(languageCode);
+  const textQuery = [query || "empresas", location].filter(Boolean).join(connector ? ` ${connector} ` : ", ");
   const target = Math.min(MAX_RESULTS, Math.max(1, limit));
 
   const commonBody = {
     textQuery,
-    languageCode: "pt-BR",
+    languageCode,
     regionCode: countryCode.toLowerCase(),
     pageSize: Math.min(20, target),
     includePureServiceAreaBusinesses: true,
@@ -198,7 +210,7 @@ export async function searchGooglePlaces({
     nextPageToken = payload.nextPageToken;
   } while (nextPageToken && allPlaces.length < target && pagesFetched < 3);
 
-  const enriched = await mapWithConcurrency(allPlaces.slice(0, target), 8, async (place) => ({ place, signals: await inspectWebsite(place.websiteUri) }));
+  const enriched = await mapWithConcurrency(allPlaces.slice(0, target), 8, async (place) => ({ place, signals: await inspectWebsite(place.websiteUri, countryCode) }));
 
   const companies = enriched.map(({ place, signals }, index) => {
     const name = place.displayName?.text?.trim() || `Empresa ${index + 1}`;
@@ -206,8 +218,11 @@ export async function searchGooglePlaces({
     const score = opportunityScore(place, signals);
     const contactScore = contactabilityScore(place, signals);
     const ownedWebsite = isOwnedWebsite(place.websiteUri);
+    const site = ownedWebsite ? signals.site : undefined;
     const reasons = [
       !ownedWebsite ? "Sem website próprio" : undefined,
+      site?.status === "ok" && typeof site.health === "number" && site.health < 70 ? `Site fraco: nota ${site.health}/100` : undefined,
+      ...(site?.issues ?? []).map((issue) => issue.label),
       !signals.instagram ? "Instagram não identificado" : undefined,
       !signals.whatsapp ? "WhatsApp não identificado" : undefined,
       !signals.email ? "E-mail não identificado" : undefined,
@@ -237,7 +252,7 @@ export async function searchGooglePlaces({
       email: signals.email,
       score,
       status: scoreLabel(score),
-      scoreVersion: 2,
+      scoreVersion: 3,
       contactScore,
       contactStatus: contactabilityLabel(contactScore),
       updatedAt: "Agora",
@@ -248,6 +263,9 @@ export async function searchGooglePlaces({
       rating: place.rating,
       reviewCount: place.userRatingCount,
       googleMapsUrl: place.googleMapsUri,
+      websiteStatus: site?.status,
+      websiteHealth: site?.health,
+      websiteIssues: site?.issues,
     } satisfies Company;
   });
 

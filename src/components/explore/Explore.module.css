@@ -3145,3 +3145,85 @@
     touch-action: pan-x pan-y;
   }
 }
+
+/* ---------- Qualidade do site ---------- */
+.quick[data-kind="weak"] svg,
+.quickActive[data-kind="weak"] svg {
+  color: #c26a0a;
+}
+.quickActive[data-kind="weak"] {
+  border-color: #f6dcb6;
+  background: #fff6ea;
+  color: #a65a07;
+}
+
+/* Ícone do site em laranja quando o site está fora do ar ou com nota baixa. */
+.presenceList span[data-on="true"][data-weak="true"],
+.tablePresence span[data-on="true"][data-weak="true"] {
+  border: 1px solid #f6dcb6;
+  background: #fff6ea;
+  color: #c26a0a;
+}
+
+.siteIssues {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.siteIssues > div {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.siteIssues > div > span {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: #fff1e0;
+  color: #c26a0a;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.siteActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.siteActions a,
+.siteActions button {
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.siteActions a:hover,
+.siteActions button:hover {
+  border-color: #cfe1f8;
+  color: #2466ba;
+}
+
+.siteActions svg {
+  width: 13px;
+  height: 13px;
+}

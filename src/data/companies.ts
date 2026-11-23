@@ -30,4 +30,9 @@ export type Company = {
   reviewCount?: number;
   placeId?: string;
   googleMapsUrl?: string;
+  /** Resultado da análise do site: ok, fora do ar ou não analisado (bloqueou a verificação). */
+  websiteStatus?: "ok" | "unreachable" | "unknown";
+  /** Nota do site de 0 a 100 (100 = sem problemas encontrados). */
+  websiteHealth?: number;
+  websiteIssues?: { code: string; label: string }[];
 };
