@@ -14,6 +14,8 @@ export type Company = {
   website?: string;
   instagram?: string;
   whatsapp?: string;
+  /** Telemóvel sem link de WhatsApp no site: provavelmente tem WhatsApp, mas não foi confirmado. */
+  whatsappLikely?: string;
   phone?: string;
   email?: string;
   score: number;

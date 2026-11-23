@@ -3227,3 +3227,11 @@
   width: 13px;
   height: 13px;
 }
+
+/* WhatsApp provável (telemóvel sem link confirmado): contorno tracejado. */
+.presenceList span[data-likely="true"],
+.tablePresence span[data-likely="true"] {
+  border: 1px dashed #8fd3b3;
+  background: #f4fbf7;
+  color: #3a9a6e;
+}

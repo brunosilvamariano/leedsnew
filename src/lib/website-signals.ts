@@ -24,19 +24,138 @@ export type WebsiteSignals = {
   site?: SiteCheck;
 };
 
-function cleanInstagram(url: string) {
-  try {
-    const parsed = new URL(url);
-    const handle = parsed.pathname.split("/").filter(Boolean)[0];
-    return handle ? `@${handle}` : url;
-  } catch {
-    return url;
-  }
+const INSTAGRAM_RESERVED = new Set([
+  "p", "reel", "reels", "explore", "accounts", "stories", "tv", "about", "developer", "legal", "direct", "web", "share",
+  "sharer", "emails", "challenge", "privacy", "static", "embed.js", "embed", "oauth", "api", "graphql", "ar", "topics",
+]);
+
+const JUNK_EMAIL_DOMAINS = /(?:^|\.)(?:sentry\.io|wixpress\.com|sentry-next\.wixpress\.com|example\.(?:com|org|net)|domain\.com|email\.com|yourdomain\.com|seudominio\.com(?:\.br)?|dominio\.(?:com|pt)|test\.com|mysite\.com|company\.com|godaddy\.com|wordpress\.(?:com|org)|w3\.org|schema\.org|jquery\.com|cloudflare\.com|googleapis\.com|gstatic\.com|sentry\.wixpress\.com)$/i;
+const ASSET_EXTENSION = /\.(?:png|jpe?g|gif|svg|webp|avif|ico|css|js|mjs|json|woff2?|ttf|mp4|webm)$/i;
+
+/** Desfaz os escapes mais comuns em HTML e JSON embutido ("https:\/\/wa.me\/..." e "&amp;"). */
+function normalizeMarkup(html: string) {
+  return html
+    .replace(/\\u002[fF]/g, "/")
+    .replace(/\\\//g, "/")
+    .replace(/&amp;/gi, "&")
+    .replace(/&#x2[fF];|&#47;/g, "/")
+    .replace(/&#64;|&#x40;/gi, "@");
 }
 
-function cleanWhatsapp(url: string) {
-  const digits = url.match(/(?:wa\.me\/|phone=)(\d{10,15})/i)?.[1];
-  return digits ? `+${digits}` : url;
+function phoneDigits(value: string) {
+  let decoded = value;
+  try {
+    decoded = decodeURIComponent(value);
+  } catch {}
+  const digits = decoded.replace(/\D/g, "");
+  return digits.length >= 9 && digits.length <= 15 ? `+${digits}` : undefined;
+}
+
+export function findInstagram(markup: string) {
+  const text = normalizeMarkup(markup);
+  const counts = new Map<string, { handle: string; count: number }>();
+  const pattern = /(?:https?:)?\/\/(?:www\.|m\.)?(?:instagram\.com|instagr\.am)\/([A-Za-z0-9._]{1,30})(?=[/?#"'\s<>&),\]]|$)/gi;
+  for (const match of text.matchAll(pattern)) {
+    const handle = match[1].replace(/\.+$/, "");
+    const key = handle.toLowerCase();
+    if (!handle || INSTAGRAM_RESERVED.has(key)) continue;
+    const current = counts.get(key);
+    counts.set(key, { handle, count: (current?.count ?? 0) + 1 });
+  }
+  // O perfil da empresa costuma aparecer várias vezes (cabeçalho, rodapé, feed); um link solto pode ser de terceiros.
+  const best = [...counts.values()].sort((a, b) => b.count - a.count)[0];
+  return best ? `@${best.handle}` : undefined;
+}
+
+export function findWhatsapp(markup: string) {
+  const text = normalizeMarkup(markup);
+  const patterns = [
+    /wa\.me\/\+?(\d{9,15})(?!\d)/i,
+    /(?:api|web)\.whatsapp\.com\/send\/?\?[^"'<>\s]*?\bphone=([+\d%\s-]{9,30})/i,
+    /whatsapp:\/\/send\/?\?[^"'<>\s]*?\bphone=([+\d%\s-]{9,30})/i,
+  ];
+  for (const pattern of patterns) {
+    const found = text.match(pattern)?.[1];
+    const phone = found ? phoneDigits(found) : undefined;
+    if (phone) return phone;
+  }
+
+  // Plugins de WordPress (Joinchat, Click to Chat, WhatsApp Chat) guardam o número em JSON, sem link wa.me no HTML.
+  const plugin = text.search(/joinchat|ht_ctc|ht-ctc|wa__btn|wws-|whatsapp-?(?:chat|button|widget)|wp-whatsapp|qlwapp/i);
+  if (plugin >= 0) {
+    const nearby = text.slice(Math.max(0, plugin - 300), plugin + 2500);
+    const found = nearby.match(/["']?(?:telephone|number|phone|whatsapp_?number|wa_?number)["']?\s*[:=]\s*["']\+?(\d[\d\s-]{8,18})["']/i)?.[1];
+    const phone = found ? phoneDigits(found) : undefined;
+    if (phone) return phone;
+  }
+
+  // Links curtos sem número visível ainda provam que a empresa atende por WhatsApp.
+  const short = text.match(/https?:\/\/(?:wa\.link\/[A-Za-z0-9]+|wa\.me\/message\/[A-Za-z0-9]+|wa\.me\/c\/\d+)/i)?.[0];
+  return short;
+}
+
+function decodeCloudflareEmail(hex: string) {
+  if (!/^[0-9a-f]{4,}$/i.test(hex) || hex.length % 2) return undefined;
+  const key = Number.parseInt(hex.slice(0, 2), 16);
+  let email = "";
+  for (let index = 2; index < hex.length; index += 2) email += String.fromCharCode(Number.parseInt(hex.slice(index, index + 2), 16) ^ key);
+  return email;
+}
+
+function validEmail(value: string) {
+  const email = value.trim().replace(/^mailto:/i, "").toLowerCase();
+  const match = email.match(/^[a-z0-9._%+-]+@([a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})$/i);
+  if (!match) return undefined;
+  if (ASSET_EXTENSION.test(email) || JUNK_EMAIL_DOMAINS.test(match[1])) return undefined;
+  return email;
+}
+
+export function findEmail(markup: string, siteHost?: string) {
+  const text = normalizeMarkup(markup);
+  const candidates: string[] = [];
+  for (const match of text.matchAll(/mailto:([^?"'\s<>]+)/gi)) {
+    let value = match[1];
+    try {
+      value = decodeURIComponent(value);
+    } catch {}
+    const email = validEmail(value);
+    if (email) candidates.push(email);
+  }
+  // Cloudflare esconde e-mails ("[email protected]") e guarda o endereço codificado.
+  for (const match of text.matchAll(/data-cfemail=["']([0-9a-f]+)["']|email-protection#([0-9a-f]+)/gi)) {
+    const email = validEmail(decodeCloudflareEmail(match[1] ?? match[2]) ?? "");
+    if (email) candidates.push(email);
+  }
+  for (const match of text.matchAll(/[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/gi)) {
+    const email = validEmail(match[0]);
+    if (email) candidates.push(email);
+  }
+  if (!candidates.length) return undefined;
+  const host = siteHost?.toLowerCase().replace(/^www\./, "");
+  // Prefere o e-mail do próprio domínio do site (geral@empresa.pt) a endereços de parceiros.
+  return (host && candidates.find((email) => email.endsWith(`@${host}`) || email.split("@")[1]?.endsWith(`.${host}`))) || candidates[0];
+}
+
+/** Extrai Instagram, WhatsApp e e-mail de uma página (HTML) ou de um link. */
+export function extractContactSignals(markup: string, siteHost?: string) {
+  return {
+    instagram: findInstagram(markup),
+    whatsapp: findWhatsapp(markup),
+    email: findEmail(markup, siteHost),
+  };
+}
+
+/** Procura no HTML o link da página de contacto do próprio site. */
+function findContactPage(html: string, base: URL) {
+  const text = normalizeMarkup(html);
+  const pattern = /href\s*=\s*["']([^"'#]*(?:contact|contacto|contato|contactos|contatos|kontakt|contatti|contactez|contacteer|fale-conosco|faleconosco|onde-estamos|impressum)[^"'#]*)["']/gi;
+  for (const match of text.matchAll(pattern)) {
+    try {
+      const url = new URL(match[1], base);
+      if (url.hostname === base.hostname && url.pathname !== base.pathname && /^https?:$/.test(url.protocol)) return url;
+    } catch {}
+  }
+  return undefined;
 }
 
 function isPrivateIpv4(address: string) {
@@ -228,6 +347,9 @@ export function assessSiteQuality(html: string, finalUrl: URL, responseMs: numbe
 
   const builder = SITE_BUILDERS.find(([pattern]) => pattern.test(html))?.[1];
   if (builder) add("builder", `Feito em construtor (${builder})`, 6);
+  if (/(?:^|\.)(?:wixsite\.com|wordpress\.com|blogspot\.com|webnode\.page|weebly\.com|jimdofree\.com|jimdosite\.com|site123\.me|godaddysites\.com|business\.site|negocio\.site)$/i.test(finalUrl.hostname)) {
+    add("free-domain", "Usa endereço gratuito, sem domínio próprio", 10);
+  }
 
   if (!/<title[^>]*>\s*[^<\s][^<]*<\/title>/i.test(html)) add("no-title", "Página sem título (prejudica o Google)", 5);
   if (!/<meta\b(?=[^>]*name\s*=\s*["']?description)(?=[^>]*content\s*=\s*["'][^"']{10,})[^>]*>/i.test(html)) {
@@ -268,14 +390,26 @@ export async function inspectWebsite(url?: string, countryCode?: string): Promis
     }
 
     const html = await readLimitedText(response, 650_000);
-    const instagramUrl = html.match(/https?:\/\/(?:www\.)?instagram\.com\/[A-Za-z0-9._-]+/i)?.[0];
-    const whatsappUrl = html.match(/https?:\/\/(?:wa\.me\/\d{10,15}|(?:api\.)?whatsapp\.com\/[^"'\s<>]+)/i)?.[0];
-    const mailto = html.match(/mailto:([^?"'\s<>]+)/i)?.[1];
+    const signals = extractContactSignals(html, finalUrl.hostname);
+
+    // Muitos sites só mostram WhatsApp e e-mail na página de contacto: lê essa página quando falta algo.
+    if (!signals.whatsapp || !signals.email || !signals.instagram) {
+      const contactUrl = findContactPage(html, finalUrl);
+      if (contactUrl) {
+        try {
+          const contact = await fetchPublicWebsite(contactUrl.toString());
+          if (contact?.response.ok) {
+            const extra = extractContactSignals(await readLimitedText(contact.response, 400_000), finalUrl.hostname);
+            signals.instagram ??= extra.instagram;
+            signals.whatsapp ??= extra.whatsapp;
+            signals.email ??= extra.email;
+          }
+        } catch {}
+      }
+    }
 
     return {
-      instagram: instagramUrl ? cleanInstagram(instagramUrl) : undefined,
-      whatsapp: whatsappUrl ? cleanWhatsapp(whatsappUrl) : undefined,
-      email: mailto,
+      ...signals,
       site: assessSiteQuality(html, finalUrl, responseMs, countryCode),
     };
   } catch (error) {

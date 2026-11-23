@@ -1,5 +1,5 @@
 import type { Company } from "@/data/companies";
-import { inspectWebsite, mapWithConcurrency, type WebsiteSignals } from "@/lib/website-signals";
+import { extractContactSignals, inspectWebsite, mapWithConcurrency, type WebsiteSignals } from "@/lib/website-signals";
 import { languageForCountry, localCountryName, locationConnector } from "@/lib/country-language";
 
 const GOOGLE_TEXT_SEARCH_URL = "https://places.googleapis.com/v1/places:searchText";
@@ -58,9 +58,51 @@ function placeLocation(place: GooglePlace) {
   };
 }
 
+/** Redes sociais, páginas de links e plataformas de marcação não contam como site próprio. */
+const NOT_OWNED_WEBSITE = /(?:^|\.)(?:instagram\.com|instagr\.am|facebook\.com|fb\.com|fb\.me|m\.me|wa\.me|wa\.link|whatsapp\.com|tiktok\.com|linkedin\.com|youtube\.com|youtu\.be|twitter\.com|x\.com|t\.me|pinterest\.com|linktr\.ee|beacons\.ai|bio\.link|linkin\.bio|lnk\.bio|taplink\.(?:cc|at|ws)|msha\.ke|campsite\.bio|linkbio\.co|booksy\.com|fresha\.com|treatwell\.[a-z.]+|doctoralia\.[a-z.]+|google\.com|g\.page|goo\.gl|maps\.app\.goo\.gl)$/i;
+const LINK_IN_BIO = /(?:^|\.)(?:linktr\.ee|beacons\.ai|bio\.link|linkin\.bio|lnk\.bio|taplink\.(?:cc|at|ws)|msha\.ke|campsite\.bio|linkbio\.co)$/i;
+
+function hostOf(url?: string) {
+  if (!url) return "";
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
 function isOwnedWebsite(url?: string) {
-  if (!url) return false;
-  return !/(instagram\.com|facebook\.com|wa\.me|whatsapp\.com|linktr\.ee|beacons\.ai)/i.test(url);
+  const host = hostOf(url);
+  return Boolean(host) && !NOT_OWNED_WEBSITE.test(host);
+}
+
+/**
+ * Telemóvel no formato internacional costuma ter WhatsApp, mesmo sem link no site.
+ * Regra por indicativo do país (primeiros dígitos do número nacional).
+ */
+const MOBILE_PREFIX: Record<string, RegExp> = {
+  "55": /^\d{2}9\d{8}$/, // Brasil: DDD + 9 + 8 dígitos
+  "351": /^9[1236]\d{7}$/,
+  "34": /^[67]\d{8}$/,
+  "39": /^3\d{8,9}$/,
+  "33": /^[67]\d{8}$/,
+  "49": /^1[5-7]\d{8,9}$/,
+  "44": /^7\d{9}$/,
+  "353": /^8[3-9]\d{7}$/,
+  "31": /^6\d{8}$/,
+  "32": /^4[5-9]\d{7}$/,
+  "352": /^6\d{8}$/,
+  "41": /^7[5-9]\d{7}$/,
+  "43": /^6\d{8,12}$/,
+};
+
+function mobileWhatsapp(international?: string) {
+  if (!international?.trim().startsWith("+")) return undefined;
+  const digits = international.replace(/\D/g, "");
+  for (const code of Object.keys(MOBILE_PREFIX).sort((a, b) => b.length - a.length)) {
+    if (digits.startsWith(code) && MOBILE_PREFIX[code].test(digits.slice(code.length))) return `+${digits}`;
+  }
+  return undefined;
 }
 
 function opportunityScore(place: GooglePlace, signals: WebsiteSignals) {
@@ -104,6 +146,7 @@ function contactabilityScore(place: GooglePlace, signals: WebsiteSignals) {
   let score = 0;
   if (place.nationalPhoneNumber || place.internationalPhoneNumber) score += 30;
   if (signals.whatsapp) score += 30;
+  else if (mobileWhatsapp(place.internationalPhoneNumber)) score += 20;
   if (signals.email) score += 25;
   if (signals.instagram) score += 15;
   return Math.min(100, score);
@@ -210,7 +253,19 @@ export async function searchGooglePlaces({
     nextPageToken = payload.nextPageToken;
   } while (nextPageToken && allPlaces.length < target && pagesFetched < 3);
 
-  const enriched = await mapWithConcurrency(allPlaces.slice(0, target), 8, async (place) => ({ place, signals: await inspectWebsite(place.websiteUri, countryCode) }));
+  const enriched = await mapWithConcurrency(allPlaces.slice(0, target), 8, async (place) => {
+    // O próprio link do Google pode ser o Instagram ou o WhatsApp da empresa.
+    const fromLink: WebsiteSignals = place.websiteUri && !isOwnedWebsite(place.websiteUri) ? extractContactSignals(place.websiteUri) : {};
+    const inspectable = isOwnedWebsite(place.websiteUri) || LINK_IN_BIO.test(hostOf(place.websiteUri));
+    const fromPage: WebsiteSignals = inspectable ? await inspectWebsite(place.websiteUri, countryCode) : {};
+    const signals: WebsiteSignals = {
+      ...fromPage,
+      instagram: fromPage.instagram ?? fromLink.instagram,
+      whatsapp: fromPage.whatsapp ?? fromLink.whatsapp,
+      email: fromPage.email ?? fromLink.email,
+    };
+    return { place, signals };
+  });
 
   const companies = enriched.map(({ place, signals }, index) => {
     const name = place.displayName?.text?.trim() || `Empresa ${index + 1}`;
@@ -219,12 +274,14 @@ export async function searchGooglePlaces({
     const contactScore = contactabilityScore(place, signals);
     const ownedWebsite = isOwnedWebsite(place.websiteUri);
     const site = ownedWebsite ? signals.site : undefined;
+    const likelyWhatsapp = signals.whatsapp ? undefined : mobileWhatsapp(place.internationalPhoneNumber);
     const reasons = [
       !ownedWebsite ? "Sem website próprio" : undefined,
       site?.status === "ok" && typeof site.health === "number" && site.health < 70 ? `Site fraco: nota ${site.health}/100` : undefined,
       ...(site?.issues ?? []).map((issue) => issue.label),
       !signals.instagram ? "Instagram não identificado" : undefined,
-      !signals.whatsapp ? "WhatsApp não identificado" : undefined,
+      !signals.whatsapp && likelyWhatsapp ? "Telefone é telemóvel (provável WhatsApp)" : undefined,
+      !signals.whatsapp && !likelyWhatsapp ? "WhatsApp não identificado" : undefined,
       !signals.email ? "E-mail não identificado" : undefined,
       place.nationalPhoneNumber || place.internationalPhoneNumber ? "Telefone público disponível" : undefined,
       place.businessStatus === "OPERATIONAL" ? "Estabelecimento marcado como operacional" : undefined,
@@ -248,6 +305,7 @@ export async function searchGooglePlaces({
       website: ownedWebsite ? place.websiteUri : undefined,
       instagram: signals.instagram,
       whatsapp: signals.whatsapp,
+      whatsappLikely: likelyWhatsapp,
       phone: place.internationalPhoneNumber || place.nationalPhoneNumber,
       email: signals.email,
       score,

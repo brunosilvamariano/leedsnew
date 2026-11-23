@@ -119,6 +119,12 @@ function companyLocation(company: Company) {
     .join(" · ");
 }
 
+function whatsappLabel(company: Company) {
+  if (company.whatsapp) return "WhatsApp encontrado no site ou no link do Google";
+  if (company.whatsappLikely) return "Telemóvel: provável WhatsApp (não confirmado)";
+  return "WhatsApp não encontrado";
+}
+
 /** Site próprio fora do ar ou com nota abaixo de 70: oportunidade de refazer. */
 function isWeakSite(company: Company) {
   if (!company.website) return false;
@@ -358,7 +364,7 @@ export function Explore() {
       if (siteFilter === "noPrivacy" && !hasSiteIssue(company, "no-privacy")) return false;
       if (siteFilter === "noLegal" && !hasSiteIssue(company, "no-legal-notice")) return false;
       if (presence.instagram && !company.instagram) return false;
-      if (presence.whatsapp && !company.whatsapp) return false;
+      if (presence.whatsapp && !company.whatsapp && !company.whatsappLikely) return false;
       if (opportunityScoreFor(company) < minScore) return false;
       if (withEmail && !company.email) return false;
       if (withPhone && !company.phone && !company.whatsapp) return false;
@@ -966,17 +972,10 @@ export function Explore() {
                         </span>
                         <span
                           data-on={Boolean(company.whatsapp)}
+                          data-likely={!company.whatsapp && Boolean(company.whatsappLikely)}
                           data-kind="whatsapp"
-                          title={
-                            company.whatsapp
-                              ? "Possui WhatsApp"
-                              : "WhatsApp não encontrado"
-                          }
-                          aria-label={
-                            company.whatsapp
-                              ? "Possui WhatsApp"
-                              : "WhatsApp não encontrado"
-                          }
+                          title={whatsappLabel(company)}
+                          aria-label={whatsappLabel(company)}
                         >
                           <Icon name="whatsapp" />
                         </span>
@@ -1093,8 +1092,9 @@ export function Explore() {
                             </span>
                             <span
                               data-on={Boolean(company.whatsapp)}
+                              data-likely={!company.whatsapp && Boolean(company.whatsappLikely)}
                               data-kind="whatsapp"
-                              title="WhatsApp"
+                              title={whatsappLabel(company)}
                             >
                               <Icon name="whatsapp" />
                             </span>
@@ -1259,13 +1259,18 @@ export function Explore() {
               <ContactRow
                 icon="whatsapp"
                 label="WhatsApp"
-                value={selected.whatsapp ?? "Não encontrado"}
+                value={
+                  selected.whatsapp ??
+                  (selected.whatsappLikely
+                    ? `${selected.whatsappLikely} · provável (telemóvel, não confirmado)`
+                    : "Não encontrado")
+                }
                 href={
-                  selected.whatsapp
-                    ? externalUrl(selected.whatsapp, "whatsapp")
+                  selected.whatsapp || selected.whatsappLikely
+                    ? externalUrl((selected.whatsapp ?? selected.whatsappLikely)!, "whatsapp")
                     : undefined
                 }
-                missing={!selected.whatsapp}
+                missing={!selected.whatsapp && !selected.whatsappLikely}
               />
               <ContactRow
                 icon="phone"
