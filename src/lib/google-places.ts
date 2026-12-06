@@ -4,6 +4,8 @@ import { languageForCountry, localCountryName, locationConnector } from "@/lib/c
 
 const GOOGLE_TEXT_SEARCH_URL = "https://places.googleapis.com/v1/places:searchText";
 const MAX_RESULTS = 60;
+const GOOGLE_MAX_ATTEMPTS = 4;
+const GOOGLE_RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 
 type AddressComponent = {
   longText?: string;
@@ -211,23 +213,41 @@ const PLACE_FIELDS = [
         "nextPageToken",
       ].join(",");
 
-async function requestPage(apiKey: string, body: Record<string, unknown>, fieldMask = PLACE_FIELDS): Promise<GoogleTextSearchResponse> {
-  const response = await fetch(GOOGLE_TEXT_SEARCH_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Goog-Api-Key": apiKey,
-      "X-Goog-FieldMask": fieldMask,
-    },
-    body: JSON.stringify(body),
-    cache: "no-store",
-  });
+function wait(ms: number) {
+  return new Promise<void>((resolve) => setTimeout(resolve, ms));
+}
 
-  if (!response.ok) {
+function retryDelay(response: Response, attempt: number) {
+  const retryAfter = response.headers.get("retry-after");
+  const seconds = retryAfter ? Number(retryAfter) : Number.NaN;
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(10_000, seconds * 1000);
+  // Espera progressiva com pequena variação para que chamadas paralelas não
+  // sejam repetidas todas no mesmo instante.
+  return Math.min(8_000, 750 * 2 ** attempt) + Math.floor(Math.random() * 300);
+}
+
+async function requestPage(apiKey: string, body: Record<string, unknown>, fieldMask = PLACE_FIELDS): Promise<GoogleTextSearchResponse> {
+  for (let attempt = 0; attempt < GOOGLE_MAX_ATTEMPTS; attempt += 1) {
+    const response = await fetch(GOOGLE_TEXT_SEARCH_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": apiKey,
+        "X-Goog-FieldMask": fieldMask,
+      },
+      body: JSON.stringify(body),
+      cache: "no-store",
+    });
+
+    if (response.ok) return response.json() as Promise<GoogleTextSearchResponse>;
+
     const errorText = await response.text();
-    throw new Error(`GOOGLE_PLACES_${response.status}:${errorText.slice(0, 450)}`);
+    const canRetry = GOOGLE_RETRYABLE_STATUS.has(response.status) && attempt + 1 < GOOGLE_MAX_ATTEMPTS;
+    if (!canRetry) throw new Error(`GOOGLE_PLACES_${response.status}:${errorText.slice(0, 450)}`);
+    await wait(retryDelay(response, attempt));
   }
-  return response.json() as Promise<GoogleTextSearchResponse>;
+
+  throw new Error("GOOGLE_PLACES_RETRY_EXHAUSTED");
 }
 
 type BuildContext = { query: string; countryCode: string; countryName: string; region?: string; city?: string };
@@ -505,14 +525,16 @@ export async function sweepGooglePlaces({
     }
   };
 
-  // Poucas partes ao mesmo tempo: mantém o controle exato das chamadas.
+  // Duas partes por vez evitam rajadas que podem acionar o limite temporário
+  // da Places API; respostas 429 ainda são repetidas por requestPage.
   while (queue.length && budgetLeft() && !stoppedByError) {
     if (places.size >= maxCompanies) {
       stoppedByLimit = true;
       break;
     }
-    const batch = queue.splice(0, 3);
+    const batch = queue.splice(0, 2);
     await Promise.all(batch.map(runTask));
+    if (queue.length && budgetLeft() && !stoppedByError) await wait(250);
   }
   if (queue.length && !budgetLeft() && !stoppedByError) stoppedByBudget = true;
 
