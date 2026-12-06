@@ -465,6 +465,7 @@ export function Explore() {
 
     setSearching(true);
     setSearchStatus("idle");
+    setSearchMeta(undefined);
     setSearchMessage(
       mode === "sweep"
         ? `Varredura completa em ${city}: consultando cada parte da cidade e lendo os sites. Pode levar alguns minutos...`
