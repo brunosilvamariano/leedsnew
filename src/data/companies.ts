@@ -14,6 +14,13 @@ export type Company = {
   website?: string;
   instagram?: string;
   whatsapp?: string;
+  /** Telemóvel sem link de WhatsApp no site: provavelmente tem WhatsApp, mas não foi confirmado. */
+  whatsappLikely?: string;
+  /** Por que o WhatsApp é provável: botão no site, celular ou fixo (WhatsApp Business). */
+  whatsappLikelyKind?: "widget" | "mobile" | "landline";
+  /** true quando o site foi lido: aí "sem Instagram" é real; false/ausente = não verificado. */
+  instagramChecked?: boolean;
+  whatsappChecked?: boolean;
   phone?: string;
   email?: string;
   score: number;
@@ -30,4 +37,11 @@ export type Company = {
   reviewCount?: number;
   placeId?: string;
   googleMapsUrl?: string;
+  /** Resultado da análise do site: ok, fora do ar ou não analisado (bloqueou a verificação). */
+  websiteStatus?: "ok" | "unreachable" | "unknown";
+  /** Nota do site de 0 a 100 (100 = sem problemas encontrados). */
+  websiteHealth?: number;
+  websiteIssues?: { code: string; label: string }[];
+  /** Motivo quando o site não pôde ser analisado. */
+  websiteNote?: string;
 };

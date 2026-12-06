@@ -130,3 +130,11 @@ Variáveis definidas no terminal têm prioridade sobre o `.env`, então o banco 
 Depois de configurar o banco local e aplicar as migrations, execute `npm run demo`. O script cria `demo@bizpeek.local` com uma senha aleatória mostrada apenas no terminal, além de empresas, contatos e anotações fictícias. Ele recusa execução em banco remoto ou NODE_ENV=production e não altera uma conta demo que já existe.
 
 Use a conta demo para conhecer as telas e sua própria conta para receber acesso administrativo pelo comando `npm run admin -- seu-email@exemplo.com`.
+
+## Explorar empresas: busca por país e análise do site
+
+- A busca usa o idioma do país escolhido (ex.: italiano na Itália, português de Portugal em Portugal) e o nome local do país. Digite o nicho no idioma local; a dica abaixo do campo mostra qual.
+- Para cada empresa com site próprio, a página inicial é analisada e recebe uma nota de 0 a 100. Problemas verificados: sem HTTPS, sem versão para celular, lentidão, copyright antigo, tecnologia desatualizada (WordPress < 6, jQuery 1/2, Flash, frames), construtor (Wix, Jimdo…), sem título ou descrição, sem política de privacidade, rastreamento sem aviso de cookies e Google Fonts no RGPD, e a informação legal de cada país (Livro de Reclamações, Impressum, Partita IVA, Aviso legal, Mentions légales, KvK, BCE/KBO, RCS, número de empresa no Reino Unido e na Irlanda).
+- Site fora do ar ou com nota abaixo de 70 conta como "site fraco" e aumenta a nota de oportunidade (`scoreVersion` 3).
+- Na tela: filtro rápido "Site fraco", filtro "Qualidade do site" em Mais filtros, ordenação "Pior site primeiro" e a seção "Saúde do site" no detalhe da empresa, com link para o PageSpeed e botão para copiar o diagnóstico.
+- Sites que bloqueiam robôs (401/403/429) aparecem como "não analisado", sem penalidade. A análise lê só a página inicial.

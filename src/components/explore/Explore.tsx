@@ -12,10 +12,32 @@ import {
   storeLiveSearch,
   toggleFavoriteCompany,
 } from "@/lib/prospect-live-store";
+import { languageForCountry, languageLabel } from "@/lib/country-language";
 import styles from "./Explore.module.css";
 
 type ViewMode = "list" | "table";
-type PresenceFilter = "noWebsite" | "instagram" | "whatsapp";
+type PresenceFilter = "noWebsite" | "weakSite" | "instagram" | "whatsapp";
+type SiteFilter = "any" | "noSiteOrWeak" | "weak" | "unreachable" | "noMobile" | "noPrivacy" | "noLegal";
+
+const SITE_FILTER_LABELS: Record<SiteFilter, string> = {
+  any: "Qualquer situação",
+  noSiteOrWeak: "Sem site ou site fraco",
+  weak: "Só sites fracos",
+  unreachable: "Site fora do ar",
+  noMobile: "Sem versão para celular",
+  noPrivacy: "Sem política de privacidade",
+  noLegal: "Sem informação legal do país",
+};
+
+const SEARCH_EXAMPLES: Record<string, string> = {
+  pt: "contabilidade, dentista, barbearia...",
+  en: "cleaning, dentist, barber...",
+  es: "limpieza, dentista, peluquería...",
+  it: "pulizie, dentista, barbiere...",
+  fr: "nettoyage, dentiste, coiffeur...",
+  de: "Reinigung, Zahnarzt, Friseur...",
+  nl: "schoonmaak, tandarts, kapper...",
+};
 type SearchStatus = "idle" | "live" | "error";
 type AppliedSearch = {
   query: string;
@@ -55,11 +77,17 @@ type SearchPayload = {
   companies?: Company[];
   message?: string;
   meta?: {
+    /** "sweep" = varredura completa (várias partes da cidade); passa dos 60 resultados. */
+    mode?: "search" | "sweep";
     resultCount: number;
     pagesFetched: number;
     maxPerQuery: number;
     durationMs: number;
     source: string;
+    calls?: number;
+    cells?: number;
+    monthlyUsed?: number;
+    monthlyCap?: number;
   };
 };
 
@@ -97,6 +125,49 @@ function companyLocation(company: Company) {
     .join(" · ");
 }
 
+const LIKELY_WHATSAPP_LABEL = {
+  widget: "site tem botão de WhatsApp; confirme o número",
+  mobile: "celular, provável WhatsApp",
+  landline: "fixo, pode ter WhatsApp Business",
+} as const;
+
+function whatsappLabel(company: Company) {
+  if (company.whatsapp) return "WhatsApp encontrado no site ou no link do Google";
+  if (company.whatsappLikely) return `Não confirmado: ${LIKELY_WHATSAPP_LABEL[company.whatsappLikelyKind ?? "mobile"]}`;
+  return company.whatsappChecked ? "WhatsApp não encontrado no site" : "WhatsApp não verificado (sem site para analisar)";
+}
+
+function instagramLabel(company: Company) {
+  if (company.instagram) return "Possui Instagram";
+  // Buscas antigas não tinham essa informação: tratadas como não verificadas.
+  return company.instagramChecked ? "Instagram não encontrado no site" : "Instagram não verificado (sem site para analisar)";
+}
+
+/** Site próprio fora do ar ou com nota abaixo de 70: oportunidade de refazer. */
+function isWeakSite(company: Company) {
+  if (!company.website) return false;
+  if (company.websiteStatus === "unreachable") return true;
+  return typeof company.websiteHealth === "number" && company.websiteHealth < 70;
+}
+
+function hasSiteIssue(company: Company, code: string) {
+  return Boolean(company.website && company.websiteIssues?.some((issue) => issue.code === code));
+}
+
+/** Ordem do filtro "Pior site primeiro": fora do ar, notas baixas, sites não analisados, sem site. */
+function siteRank(company: Company) {
+  if (!company.website) return 1000;
+  if (company.websiteStatus === "unreachable") return -1;
+  return company.websiteHealth ?? 500;
+}
+
+function siteHealthLabel(company: Company) {
+  if (!company.website) return "Sem site próprio";
+  if (company.websiteStatus === "unreachable") return "Site fora do ar";
+  if (typeof company.websiteHealth !== "number") return "Site não analisado";
+  return `Site ${company.websiteHealth}/100`;
+}
+
 function potentialLevel(score: number) {
   if (score >= 80) return { level: "high", label: "Alto potencial" };
   if (score >= 60) return { level: "medium", label: "Médio potencial" };
@@ -104,7 +175,7 @@ function potentialLevel(score: number) {
 }
 
 function opportunityScoreFor(company: Company) {
-  if (company.scoreVersion === 2) return company.score;
+  if ((company.scoreVersion ?? 0) >= 2) return company.score;
   let score = 20;
   if (!company.website) score += 35;
   if (!company.instagram) score += 12;
@@ -151,9 +222,15 @@ export function Explore() {
   const [citiesLoading, setCitiesLoading] = useState(false);
   const [presence, setPresence] = useState<Record<PresenceFilter, boolean>>({
     noWebsite: false,
+    weakSite: false,
     instagram: false,
     whatsapp: false,
   });
+  const [siteFilter, setSiteFilter] = useState<SiteFilter>("any");
+  const [diagnosisCopied, setDiagnosisCopied] = useState(false);
+  const [reinspecting, setReinspecting] = useState(false);
+  const [reinspectMessage, setReinspectMessage] = useState("");
+  const [batchProgress, setBatchProgress] = useState("");
   const [view, setView] = useState<ViewMode>("list");
   const [sort, setSort] = useState("score");
   const [selected, setSelected] = useState<Company | null>(null);
@@ -174,6 +251,10 @@ export function Explore() {
   const [applied, setApplied] = useState<AppliedSearch | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const resultsScrollRef = useRef<HTMLDivElement | null>(null);
+  const selectedId = selected?.id;
+  useEffect(() => {
+    setReinspectMessage("");
+  }, [selectedId]);
 
   const selectedCountry = useMemo(
     () => countries.find((item) => item.code === countryCode),
@@ -192,6 +273,7 @@ export function Explore() {
     [regions, regionCode],
   );
   const regionName = selectedRegion?.name || regionCode;
+  const searchLanguage = languageForCountry(countryCode || "BR");
 
   useEffect(() => {
     const previous = readLastSearch();
@@ -299,8 +381,15 @@ export function Explore() {
   const filtered = useMemo(() => {
     const results = liveCompanies.filter((company) => {
       if (presence.noWebsite && company.website) return false;
+      if (presence.weakSite && !isWeakSite(company)) return false;
+      if (siteFilter === "noSiteOrWeak" && company.website && !isWeakSite(company)) return false;
+      if (siteFilter === "weak" && !isWeakSite(company)) return false;
+      if (siteFilter === "unreachable" && !(company.website && company.websiteStatus === "unreachable")) return false;
+      if (siteFilter === "noMobile" && !hasSiteIssue(company, "no-mobile")) return false;
+      if (siteFilter === "noPrivacy" && !hasSiteIssue(company, "no-privacy")) return false;
+      if (siteFilter === "noLegal" && !hasSiteIssue(company, "no-legal-notice")) return false;
       if (presence.instagram && !company.instagram) return false;
-      if (presence.whatsapp && !company.whatsapp) return false;
+      if (presence.whatsapp && !company.whatsapp && !company.whatsappLikely) return false;
       if (opportunityScoreFor(company) < minScore) return false;
       if (withEmail && !company.email) return false;
       if (withPhone && !company.phone && !company.whatsapp) return false;
@@ -309,11 +398,12 @@ export function Explore() {
     return [...results].sort((a, b) => {
       if (sort === "name") return a.name.localeCompare(b.name, "pt-BR");
       if (sort === "city") return a.city.localeCompare(b.city, "pt-BR");
+      if (sort === "worstSite") return siteRank(a) - siteRank(b);
       if (sort === "reviews")
         return (b.reviewCount ?? 0) - (a.reviewCount ?? 0);
       return opportunityScoreFor(b) - opportunityScoreFor(a);
     });
-  }, [liveCompanies, presence, minScore, withEmail, withPhone, sort]);
+  }, [liveCompanies, presence, siteFilter, minScore, withEmail, withPhone, sort]);
 
   const pageSize = 10;
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -325,10 +415,10 @@ export function Explore() {
   useEffect(() => {
     setCurrentPage(1);
     resultsScrollRef.current?.scrollTo({ top: 0, behavior: "auto" });
-  }, [liveCompanies, presence, minScore, withEmail, withPhone, sort, view]);
+  }, [liveCompanies, presence, siteFilter, minScore, withEmail, withPhone, sort, view]);
 
   const activeAdvanced =
-    Number(minScore > 0) + Number(withEmail) + Number(withPhone);
+    Number(minScore > 0) + Number(withEmail) + Number(withPhone) + Number(siteFilter !== "any");
   const togglePresence = (key: PresenceFilter) =>
     setPresence((current) => ({ ...current, [key]: !current[key] }));
 
@@ -351,13 +441,14 @@ export function Explore() {
   };
 
   const resetFilters = () => {
-    setPresence({ noWebsite: false, instagram: false, whatsapp: false });
+    setPresence({ noWebsite: false, weakSite: false, instagram: false, whatsapp: false });
+    setSiteFilter("any");
     setMinScore(0);
     setWithEmail(false);
     setWithPhone(false);
   };
 
-  const runLiveSearch = async () => {
+  const runLiveSearch = async (mode: "search" | "sweep" = "search") => {
     if (!query.trim()) {
       setQueryError(true);
       return;
@@ -366,11 +457,18 @@ export function Explore() {
     if (!countryCode) {
       return;
     }
+    if (mode === "sweep" && !city) {
+      setSearchStatus("error");
+      setSearchMessage("Escolha uma cidade para a varredura completa: ela divide a cidade em partes para achar todas as empresas.");
+      return;
+    }
 
     setSearching(true);
     setSearchStatus("idle");
     setSearchMessage(
-      `Consultando empresas reais em ${countryName} e analisando a presença digital...`,
+      mode === "sweep"
+        ? `Varredura completa em ${city}: consultando cada parte da cidade e lendo os sites. Pode levar alguns minutos...`
+        : `Consultando empresas reais em ${countryName} e analisando a presença digital...`,
     );
     setCurrentPage(1);
 
@@ -381,6 +479,7 @@ export function Explore() {
         country: countryCode,
         countryName,
       });
+      if (mode === "sweep") params.set("mode", "sweep");
       if (regionName) params.set("region", regionName);
       if (city) params.set("city", city);
 
@@ -402,6 +501,7 @@ export function Explore() {
         city,
       };
       setLiveCompanies(companies);
+      setBatchProgress("");
       // Details open only after an explicit click/tap on a company.
       setSelected(null);
       setApplied(appliedSearch);
@@ -438,6 +538,126 @@ export function Explore() {
     }
   };
 
+  /** Reanalisa só o site (sem gastar busca do Google) e devolve a empresa atualizada. */
+  const fetchReinspection = async (company: Company) => {
+    const params = new URLSearchParams({
+      url: externalUrl(company.website ?? "", "site"),
+      country: company.countryCode ?? countryCode,
+    });
+    const response = await fetch(`/api/companies/inspect?${params.toString()}`, { cache: "no-store" });
+    const payload = (await response.json()) as {
+      ok: boolean;
+      message?: string;
+      signals?: {
+        instagram?: string;
+        whatsapp?: string;
+        email?: string;
+        whatsappWidget?: boolean;
+        checked?: boolean;
+        site?: { status: Company["websiteStatus"]; health?: number; issues: { code: string; label: string }[]; note?: string };
+      };
+    };
+    if (!response.ok || !payload.ok || !payload.signals) throw new Error(payload.message || "Não foi possível reanalisar.");
+    const { signals } = payload;
+    const updated: Company = {
+      ...company,
+      instagram: signals.instagram ?? company.instagram,
+      whatsapp: signals.whatsapp ?? company.whatsapp,
+      whatsappLikely: signals.whatsapp ?? company.whatsapp ? undefined : company.whatsappLikely,
+      whatsappLikelyKind:
+        signals.whatsapp ?? company.whatsapp
+          ? undefined
+          : signals.whatsappWidget && company.whatsappLikely
+            ? "widget"
+            : company.whatsappLikelyKind,
+      instagramChecked: company.instagramChecked || Boolean(signals.checked),
+      whatsappChecked: company.whatsappChecked || Boolean(signals.checked),
+      email: signals.email ?? company.email,
+      websiteStatus: signals.site?.status,
+      websiteHealth: signals.site?.health,
+      websiteIssues: signals.site?.issues,
+      websiteNote: signals.site?.note,
+      updatedAt: "Reanalisado agora",
+    };
+    return { updated, signals };
+  };
+
+  const reinspectSite = async (company: Company) => {
+    if (!company.website) return;
+    setReinspecting(true);
+    setReinspectMessage("");
+    try {
+      const { updated, signals } = await fetchReinspection(company);
+      setLiveCompanies((current) => current.map((item) => (item.id === company.id ? updated : item)));
+      setSelected(updated);
+      const found = [
+        signals.instagram ? "Instagram" : "",
+        signals.whatsapp ? "WhatsApp" : "",
+        signals.email ? "e-mail" : "",
+      ].filter(Boolean);
+      setReinspectMessage(
+        signals.site?.status === "ok"
+          ? found.length
+            ? `Encontrado: ${found.join(", ")}.`
+            : "Site analisado: nenhum Instagram, WhatsApp ou e-mail no site."
+          : signals.site?.note ?? signals.site?.issues[0]?.label ?? "Não foi possível abrir o site.",
+      );
+    } catch (error) {
+      setReinspectMessage(error instanceof Error ? error.message : "Não foi possível reanalisar.");
+    } finally {
+      setReinspecting(false);
+    }
+  };
+
+  /** Reanalisa, em lote, todos os sites desta busca que não puderam ser lidos. */
+  const reinspectFailed = async () => {
+    const targets = liveCompanies.filter((company) => company.website && company.websiteStatus !== "ok");
+    if (!targets.length) return;
+    let done = 0;
+    let recovered = 0;
+    let stopped = "";
+    setBatchProgress(`Reanalisando 0 de ${targets.length}...`);
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < targets.length && !stopped) {
+        const company = targets[cursor++];
+        try {
+          const { updated } = await fetchReinspection(company);
+          if (updated.websiteStatus === "ok") recovered += 1;
+          setLiveCompanies((current) => current.map((item) => (item.id === company.id ? updated : item)));
+        } catch (error) {
+          // Cota diária ou assinatura: não adianta continuar.
+          stopped = error instanceof Error ? error.message : "Não foi possível continuar.";
+        }
+        done += 1;
+        setBatchProgress(`Reanalisando ${done} de ${targets.length}...`);
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    setBatchProgress(
+      stopped
+        ? `Parou em ${done} de ${targets.length}: ${stopped}`
+        : `${recovered} de ${targets.length} sites foram lidos na nova tentativa.${recovered < targets.length ? " Os restantes recusam análise automática ou estão fora do ar." : ""}`,
+    );
+  };
+
+  const copyDiagnosis = async (company: Company) => {
+    const lines = [
+      `Diagnóstico do site de ${company.name}${company.website ? ` (${company.website})` : ""}:`,
+      company.websiteStatus === "unreachable"
+        ? "Situação: site fora do ar"
+        : typeof company.websiteHealth === "number"
+          ? `Nota: ${company.websiteHealth}/100`
+          : "",
+      ...(company.websiteIssues ?? []).map((issue) => `- ${issue.label}`),
+    ].filter(Boolean);
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      setDiagnosisCopied(true);
+      window.setTimeout(() => setDiagnosisCopied(false), 2000);
+    } catch {}
+  };
+
   const addLead = async (company: Company) => {
     try {
       await addLeadCompany(company);
@@ -458,7 +678,20 @@ export function Explore() {
     } catch {}
   };
 
-  const limitReached = searchMeta?.resultCount === searchMeta?.maxPerQuery;
+  const limitReached = searchMeta?.mode !== "sweep" && searchMeta?.resultCount === searchMeta?.maxPerQuery;
+
+  // Cobertura da análise: quantos sites desta busca foram realmente lidos.
+  const siteCoverage = useMemo(() => {
+    const withSite = liveCompanies.filter((company) => company.website);
+    return {
+      total: withSite.length,
+      read: withSite.filter((company) => company.websiteStatus === "ok").length,
+      refused: withSite.filter((company) => company.websiteStatus === "unknown").length,
+      down: withSite.filter((company) => company.websiteStatus === "unreachable").length,
+      pending: withSite.filter((company) => !company.websiteStatus).length,
+    };
+  }, [liveCompanies]);
+  const failedSites = siteCoverage.total - siteCoverage.read;
   const cityDisabled =
     !countryCode ||
     regionsLoading ||
@@ -566,7 +799,9 @@ export function Explore() {
             aria-label="Buscar nicho, empresa ou atividade"
           />
           <span className={styles.searchHint}>
-            Ex.: contabilidade, dentista, barbearia...
+            {searchLanguage.startsWith("pt")
+              ? `Ex.: ${SEARCH_EXAMPLES.pt}`
+              : `Pesquise em ${languageLabel(searchLanguage)}: ${SEARCH_EXAMPLES[searchLanguage.slice(0, 2)] ?? SEARCH_EXAMPLES.en}`}
           </span>
         </div>
 
@@ -615,6 +850,15 @@ export function Explore() {
             </button>
             <button
               type="button"
+              data-kind="weak"
+              className={presence.weakSite ? styles.quickActive : styles.quick}
+              onClick={() => togglePresence("weakSite")}
+              title="Site fora do ar ou com nota abaixo de 70"
+            >
+              <Icon name="activity" /> Site fraco
+            </button>
+            <button
+              type="button"
               data-kind="instagram"
               className={presence.instagram ? styles.quickActive : styles.quick}
               onClick={() => togglePresence("instagram")}
@@ -640,6 +884,15 @@ export function Explore() {
           </div>
           <button
             type="button"
+            className={styles.sweepButton}
+            disabled={searching}
+            onClick={() => void runLiveSearch("sweep")}
+            title="Divide a cidade em partes e junta tudo, passando dos 60 resultados. Usa mais da cota grátis do Google (até 90 chamadas). Dica: separe variações por vírgula, ex.: contabilidade, contador, escritório contábil."
+          >
+            Varredura completa
+          </button>
+          <button
+            type="button"
             className={styles.liveSearchButton}
             disabled={searching}
             onClick={() => void runLiveSearch()}
@@ -660,10 +913,26 @@ export function Explore() {
           <p>
             {searchMessage}
             {limitReached
-              ? " Estes são os primeiros 60 resultados disponibilizados pelo Google Places para esta consulta."
+              ? " Estes são os primeiros 60 resultados disponibilizados pelo Google Places para esta consulta. Use a varredura completa para ver todas."
               : ""}
           </p>
         </div>
+        {applied && siteCoverage.total > 0 && (
+          <div className={styles.coverage} role="status">
+            <p>
+              <strong>Sites lidos: {siteCoverage.read} de {siteCoverage.total}</strong>
+              {siteCoverage.refused > 0 && ` · ${siteCoverage.refused} recusaram análise`}
+              {siteCoverage.down > 0 && ` · ${siteCoverage.down} fora do ar`}
+              {siteCoverage.pending > 0 && ` · ${siteCoverage.pending} sem análise (busca antiga)`}
+              {batchProgress && <span> · {batchProgress}</span>}
+            </p>
+            {failedSites > 0 && !batchProgress.startsWith("Reanalisando") && (
+              <button type="button" onClick={() => void reinspectFailed()}>
+                <Icon name="activity" /> Reanalisar os {failedSites} que falharam
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       <section className={styles.insightGrid} aria-label="Resumo da pesquisa">
@@ -689,13 +958,11 @@ export function Explore() {
         </article>
         <article data-tone="green">
           <span>
-            <Icon name="whatsapp" />
+            <Icon name="activity" />
           </span>
           <div>
-            <strong>
-              {filtered.filter((company) => company.whatsapp).length}
-            </strong>
-            <small>com WhatsApp</small>
+            <strong>{filtered.filter(isWeakSite).length}</strong>
+            <small>com site fraco</small>
           </div>
         </article>
         <article data-tone="amber">
@@ -739,6 +1006,16 @@ export function Explore() {
                 Sem site <span>×</span>
               </button>
             )}
+            {presence.weakSite && (
+              <button onClick={() => togglePresence("weakSite")}>
+                Site fraco <span>×</span>
+              </button>
+            )}
+            {siteFilter !== "any" && (
+              <button onClick={() => setSiteFilter("any")}>
+                {SITE_FILTER_LABELS[siteFilter]} <span>×</span>
+              </button>
+            )}
             {presence.instagram && (
               <button onClick={() => togglePresence("instagram")}>
                 Instagram <span>×</span>
@@ -764,6 +1041,7 @@ export function Explore() {
               onChange={(event) => setSort(event.target.value)}
             >
               <option value="score">Maior oportunidade</option>
+              <option value="worstSite">Pior site primeiro</option>
               <option value="reviews">Mais avaliações</option>
               <option value="name">Nome A–Z</option>
               <option value="city">Cidade</option>
@@ -854,48 +1132,26 @@ export function Explore() {
                         <span
                           data-on={Boolean(company.instagram)}
                           data-kind="instagram"
-                          title={
-                            company.instagram
-                              ? "Possui Instagram"
-                              : "Instagram não encontrado"
-                          }
-                          aria-label={
-                            company.instagram
-                              ? "Possui Instagram"
-                              : "Instagram não encontrado"
-                          }
+                          title={instagramLabel(company)}
+                          aria-label={instagramLabel(company)}
                         >
                           <Icon name="instagram" />
                         </span>
                         <span
                           data-on={Boolean(company.whatsapp)}
+                          data-likely={!company.whatsapp && Boolean(company.whatsappLikely)}
                           data-kind="whatsapp"
-                          title={
-                            company.whatsapp
-                              ? "Possui WhatsApp"
-                              : "WhatsApp não encontrado"
-                          }
-                          aria-label={
-                            company.whatsapp
-                              ? "Possui WhatsApp"
-                              : "WhatsApp não encontrado"
-                          }
+                          title={whatsappLabel(company)}
+                          aria-label={whatsappLabel(company)}
                         >
                           <Icon name="whatsapp" />
                         </span>
                         <span
                           data-on={Boolean(company.website)}
+                          data-weak={isWeakSite(company)}
                           data-kind="website"
-                          title={
-                            company.website
-                              ? "Possui website"
-                              : "Website não encontrado"
-                          }
-                          aria-label={
-                            company.website
-                              ? "Possui website"
-                              : "Website não encontrado"
-                          }
+                          title={siteHealthLabel(company)}
+                          aria-label={siteHealthLabel(company)}
                         >
                           <Icon name="website" />
                         </span>
@@ -997,21 +1253,23 @@ export function Explore() {
                             <span
                               data-on={Boolean(company.instagram)}
                               data-kind="instagram"
-                              title="Instagram"
+                              title={instagramLabel(company)}
                             >
                               <Icon name="instagram" />
                             </span>
                             <span
                               data-on={Boolean(company.whatsapp)}
+                              data-likely={!company.whatsapp && Boolean(company.whatsappLikely)}
                               data-kind="whatsapp"
-                              title="WhatsApp"
+                              title={whatsappLabel(company)}
                             >
                               <Icon name="whatsapp" />
                             </span>
                             <span
                               data-on={Boolean(company.website)}
+                              data-weak={isWeakSite(company)}
                               data-kind="website"
-                              title="Website"
+                              title={siteHealthLabel(company)}
                             >
                               <Icon name="website" />
                             </span>
@@ -1157,7 +1415,7 @@ export function Explore() {
               <ContactRow
                 icon="instagram"
                 label="Instagram"
-                value={selected.instagram ?? "Não encontrado"}
+                value={selected.instagram ?? (selected.instagramChecked ? "Não encontrado no site" : "Não verificado (sem site para analisar)")}
                 href={
                   selected.instagram
                     ? externalUrl(selected.instagram, "instagram")
@@ -1168,13 +1426,20 @@ export function Explore() {
               <ContactRow
                 icon="whatsapp"
                 label="WhatsApp"
-                value={selected.whatsapp ?? "Não encontrado"}
+                value={
+                  selected.whatsapp ??
+                  (selected.whatsappLikely
+                    ? `${selected.whatsappLikely} · ${LIKELY_WHATSAPP_LABEL[selected.whatsappLikelyKind ?? "mobile"]}`
+                    : selected.whatsappChecked
+                      ? "Não encontrado no site"
+                      : "Não verificado (sem site para analisar)")
+                }
                 href={
-                  selected.whatsapp
-                    ? externalUrl(selected.whatsapp, "whatsapp")
+                  selected.whatsapp || selected.whatsappLikely
+                    ? externalUrl((selected.whatsapp ?? selected.whatsappLikely)!, "whatsapp")
                     : undefined
                 }
-                missing={!selected.whatsapp}
+                missing={!selected.whatsapp && !selected.whatsappLikely}
               />
               <ContactRow
                 icon="phone"
@@ -1188,6 +1453,60 @@ export function Explore() {
                 value={selected.email ?? "Não encontrado"}
                 missing={!selected.email}
               />
+            </DrawerSection>
+            <DrawerSection title="Saúde do site">
+              {!selected.website ? (
+                <InfoRow label="Situação" value="Sem site próprio: oportunidade de site novo" success />
+              ) : selected.websiteStatus === "unknown" || (selected.websiteStatus !== "unreachable" && typeof selected.websiteHealth !== "number") ? (
+                <InfoRow
+                  label="Situação"
+                  value={selected.websiteNote ?? "Não analisado (busca feita antes da atualização: repita a busca)"}
+                />
+              ) : (
+                <>
+                  <InfoRow
+                    label="Nota do site"
+                    value={selected.websiteStatus === "unreachable" ? "Fora do ar" : `${selected.websiteHealth}/100`}
+                    success={isWeakSite(selected)}
+                  />
+                  {selected.websiteIssues && selected.websiteIssues.length > 0 ? (
+                    <div className={styles.siteIssues}>
+                      {selected.websiteIssues.map((issue) => (
+                        <div key={issue.code}>
+                          <span aria-hidden="true">!</span>
+                          {issue.label}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <InfoRow label="Problemas" value="Nenhum problema encontrado na página inicial" />
+                  )}
+                </>
+              )}
+              {selected.website && reinspectMessage && (
+                <p className={styles.reinspectMessage} role="status">{reinspectMessage}</p>
+              )}
+              {selected.website && (
+                <div className={styles.siteActions}>
+                  <a
+                    href={`https://pagespeed.web.dev/analysis?url=${encodeURIComponent(externalUrl(selected.website, "site"))}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Testar no PageSpeed <Icon name="arrowUpRight" />
+                  </a>
+                  <button type="button" disabled={reinspecting} onClick={() => void reinspectSite(selected)}>
+                    <Icon name="activity" />
+                    {reinspecting ? "Analisando..." : "Reanalisar site"}
+                  </button>
+                  {selected.websiteIssues && selected.websiteIssues.length > 0 && (
+                    <button type="button" onClick={() => void copyDiagnosis(selected)}>
+                      <Icon name={diagnosisCopied ? "check" : "checklist"} />
+                      {diagnosisCopied ? "Diagnóstico copiado" : "Copiar diagnóstico"}
+                    </button>
+                  )}
+                </div>
+              )}
             </DrawerSection>
             <DrawerSection title="Dados públicos">
               <InfoRow
@@ -1296,6 +1615,22 @@ export function Explore() {
                     <option value="70">70+</option>
                     <option value="80">80+</option>
                     <option value="90">90+</option>
+                  </select>
+                </label>
+              </div>
+              <div className={styles.filterGroup}>
+                <h3>Qualidade do site</h3>
+                <label>
+                  Situação do site
+                  <select
+                    value={siteFilter}
+                    onChange={(event) => setSiteFilter(event.target.value as SiteFilter)}
+                  >
+                    {(Object.keys(SITE_FILTER_LABELS) as SiteFilter[]).map((key) => (
+                      <option key={key} value={key}>
+                        {SITE_FILTER_LABELS[key]}
+                      </option>
+                    ))}
                   </select>
                 </label>
               </div>
