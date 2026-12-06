@@ -16,6 +16,11 @@ export type Company = {
   whatsapp?: string;
   /** Telemóvel sem link de WhatsApp no site: provavelmente tem WhatsApp, mas não foi confirmado. */
   whatsappLikely?: string;
+  /** Por que o WhatsApp é provável: botão no site, celular ou fixo (WhatsApp Business). */
+  whatsappLikelyKind?: "widget" | "mobile" | "landline";
+  /** true quando o site foi lido: aí "sem Instagram" é real; false/ausente = não verificado. */
+  instagramChecked?: boolean;
+  whatsappChecked?: boolean;
   phone?: string;
   email?: string;
   score: number;

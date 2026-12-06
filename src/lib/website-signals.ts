@@ -23,7 +23,16 @@ export type WebsiteSignals = {
   instagram?: string;
   whatsapp?: string;
   email?: string;
+  /** O site tem botão de WhatsApp carregado por script, mas o número não aparece no HTML. */
+  whatsappWidget?: boolean;
+  /** true quando o conteúdo da página foi realmente lido: só então "não achou" significa "não tem no site". */
+  checked?: boolean;
   site?: SiteCheck;
+};
+
+/** Código internacional de cada país atendido, para completar números escritos sem o "+". */
+export const CALLING_CODES: Record<string, string> = {
+  BR: "55", PT: "351", ES: "34", IT: "39", FR: "33", DE: "49", GB: "44", IE: "353", NL: "31", BE: "32", LU: "352", CH: "41", AT: "43",
 };
 
 const INSTAGRAM_RESERVED = new Set([
@@ -53,23 +62,104 @@ function phoneDigits(value: string) {
   return digits.length >= 9 && digits.length <= 15 ? `+${digits}` : undefined;
 }
 
-export function findInstagram(markup: string) {
+/** Créditos de quem fez o site ("desenvolvido por @agencia"): o perfil ali não é o da empresa. */
+const CREDIT_CONTEXT = /desenvolvid[oa]|feito\s+(?:por|com)|criad[oa]\s+por|cria[çc][aã]o\s+(?:de\s+site|por)|site\s+por|made\s+by|developed\s+by|designed\s+by|design\s+by|powered\s+by|desarrollad[oa]|realizzat[oa]|r[ée]alis[ée]\s+par/i;
+
+function plainText(markup: string) {
+  return markup.replace(/<[^>]*>/g, " ").replace(/&nbsp;|&#160;/gi, " ").replace(/\s+/g, " ");
+}
+
+function hostCore(host?: string) {
+  const parts = (host ?? "").toLowerCase().replace(/^www\./, "").split(".");
+  return parts[0] ?? "";
+}
+
+export function findInstagram(markup: string, siteHost?: string) {
   const text = normalizeMarkup(markup);
-  const counts = new Map<string, { handle: string; count: number }>();
-  const pattern = /(?:https?:)?\/\/(?:www\.|m\.)?(?:instagram\.com|instagr\.am)\/([A-Za-z0-9._]{1,30})(?=[/?#"'\s<>&),\]]|$)/gi;
-  for (const match of text.matchAll(pattern)) {
-    const handle = match[1].replace(/\.+$/, "");
+  const scores = new Map<string, { handle: string; score: number }>();
+  const add = (raw: string, weight: number) => {
+    const handle = raw.replace(/\.+$/, "");
     const key = handle.toLowerCase();
-    if (!handle || INSTAGRAM_RESERVED.has(key)) continue;
-    const current = counts.get(key);
-    counts.set(key, { handle, count: (current?.count ?? 0) + 1 });
+    if (!handle || INSTAGRAM_RESERVED.has(key)) return;
+    const current = scores.get(key);
+    scores.set(key, { handle, score: (current?.score ?? 0) + weight });
+  };
+
+  const linkPattern = /(?:https?:)?\/\/(?:www\.|m\.)?(?:instagram\.com|instagr\.am)\/([A-Za-z0-9._]{1,30})(?=[/?#"'\s<>&),\]]|$)/gi;
+  for (const match of text.matchAll(linkPattern)) {
+    // O texto logo antes do link diz se é crédito de quem fez o site.
+    const before = plainText(text.slice(Math.max(0, (match.index ?? 0) - 220), match.index)).slice(-60);
+    add(match[1], CREDIT_CONTEXT.test(before) ? 0 : 1);
   }
-  // O perfil da empresa costuma aparecer várias vezes (cabeçalho, rodapé, feed); um link solto pode ser de terceiros.
-  const best = [...counts.values()].sort((a, b) => b.count - a.count)[0];
+
+  // "Siga @empresa no Instagram" ou "Instagram: @empresa", sem link.
+  const plain = plainText(text);
+  const mentionPattern = /(?:instagram|insta|\big\b)[^@]{0,30}(?<![\w.])@([A-Za-z0-9._]{2,30})|(?<![\w.@])@([A-Za-z0-9._]{2,30})(?=[^@]{0,30}\b(?:instagram|insta)\b)/gi;
+  for (const match of plain.matchAll(mentionPattern)) {
+    const handle = match[1] ?? match[2];
+    const before = plain.slice(Math.max(0, (match.index ?? 0) - 90), match.index);
+    if (handle && !CREDIT_CONTEXT.test(before)) add(handle, 1);
+  }
+
+  // Perfil com o mesmo nome do domínio é quase sempre o da empresa.
+  const core = hostCore(siteHost).replace(/[^a-z0-9]/g, "");
+  if (core.length >= 4) {
+    for (const entry of scores.values()) {
+      const handle = entry.handle.toLowerCase().replace(/[^a-z0-9]/g, "");
+      if (entry.score > 0 && (handle.includes(core) || core.includes(handle))) entry.score += 2;
+    }
+  }
+
+  const best = [...scores.values()].filter((entry) => entry.score > 0).sort((a, b) => b.score - a.score)[0];
   return best ? `@${best.handle}` : undefined;
 }
 
-export function findWhatsapp(markup: string) {
+/** Lê um número de telefone num trecho de texto. Sem "+", completa com o código do país. */
+function parsePhone(fragment: string, countryCode?: string) {
+  const country = countryCode?.toUpperCase();
+  if (!country || country === "BR") {
+    const candidates = [...fragment.matchAll(/(?<!\d)(?:\+?\s*55[\s.-]*)?\(?(\d{2})\)?[\s.-]*(9?\s?\d{4})[\s.-]?(\d{4})(?!\d)/g)];
+    // Celular (9 dígitos) primeiro: é o formato mais usado no WhatsApp.
+    const sorted = candidates.sort((a, b) => b[2].replace(/\D/g, "").length - a[2].replace(/\D/g, "").length);
+    for (const match of sorted) {
+      const local = `${match[1]}${match[2]}${match[3]}`.replace(/\D/g, "");
+      if (/^[1-9]{2}(?:9\d{8}|[2-5]\d{7})$/.test(local)) return `+55${local}`;
+    }
+    if (country === "BR") return undefined;
+  }
+  for (const match of fragment.matchAll(/(\+\s?\d{1,3})?[\s.-]?\(?\d{2,4}\)?(?:[\s.-]?\d{2,4}){2,4}/g)) {
+    const digits = match[0].replace(/\D/g, "");
+    if (match[1]) {
+      if (digits.length >= 9 && digits.length <= 15) return `+${digits}`;
+      continue;
+    }
+    const code = country ? CALLING_CODES[country] : undefined;
+    const local = digits.replace(/^0+/, "");
+    if (code && local.length >= 8 && local.length <= 11) return `+${code}${local}`;
+  }
+  return undefined;
+}
+
+const WHATSAPP_WORD = /whats\s*app|\bzap\b|\bwpp\b|\bwhats\b|fa-whatsapp|bi-whatsapp|icon-whatsapp|whatsapp-icon/gi;
+
+/** Número escrito como texto perto da palavra WhatsApp (ou do ícone), o formato mais comum em sites brasileiros. */
+function findWhatsappInText(text: string, countryCode?: string) {
+  for (const match of text.matchAll(WHATSAPP_WORD)) {
+    const index = match.index ?? 0;
+    // Números de botões "tel:" entram como texto para serem lidos junto do ícone.
+    const read = (from: number, to: number) => plainText(text.slice(from, to).replace(/tel:([+\d\s().-]{8,25})/gi, "> $1 <"));
+    const after = parsePhone(read(index, index + 280), countryCode);
+    if (after) return after;
+    const before = parsePhone(read(Math.max(0, index - 220), index), countryCode);
+    if (before) return before;
+  }
+  return undefined;
+}
+
+/** Botões flutuantes de WhatsApp que guardam o número fora do HTML. */
+const WHATSAPP_WIDGET = /getbutton\.io|elfsight\.com[^"']*whatsapp|whatsapp[^"']*elfsight|static\.zotabox|callbell|wati\.io\/widget|chaty|tidio|smartsupp[^"']*whatsapp|joinchat|wa-widget|whatsapp-widget|floating-whatsapp/i;
+
+export function findWhatsapp(markup: string, countryCode?: string) {
   const text = normalizeMarkup(markup);
   const patterns = [
     /wa\.me\/\+?(\d{9,15})(?!\d)/i,
@@ -93,7 +183,9 @@ export function findWhatsapp(markup: string) {
 
   // Links curtos sem número visível ainda provam que a empresa atende por WhatsApp.
   const short = text.match(/https?:\/\/(?:wa\.link\/[A-Za-z0-9]+|wa\.me\/message\/[A-Za-z0-9]+|wa\.me\/c\/\d+)/i)?.[0];
-  return short;
+  if (short) return short;
+
+  return findWhatsappInText(text, countryCode);
 }
 
 function decodeCloudflareEmail(hex: string) {
@@ -139,11 +231,13 @@ export function findEmail(markup: string, siteHost?: string) {
 }
 
 /** Extrai Instagram, WhatsApp e e-mail de uma página (HTML) ou de um link. */
-export function extractContactSignals(markup: string, siteHost?: string) {
+export function extractContactSignals(markup: string, siteHost?: string, countryCode?: string): WebsiteSignals {
+  const whatsapp = findWhatsapp(markup, countryCode);
   return {
-    instagram: findInstagram(markup),
-    whatsapp: findWhatsapp(markup),
+    instagram: findInstagram(markup, siteHost),
+    whatsapp,
     email: findEmail(markup, siteHost),
+    whatsappWidget: !whatsapp && WHATSAPP_WIDGET.test(markup) ? true : undefined,
   };
 }
 
@@ -405,7 +499,7 @@ async function inspectWebsiteOnce(url: string, countryCode?: string): Promise<We
     }
 
     const html = await readLimitedText(response, 650_000);
-    const signals = extractContactSignals(html, finalUrl.hostname);
+    const signals = extractContactSignals(html, finalUrl.hostname, countryCode);
 
     // Muitos sites só mostram WhatsApp e e-mail na página de contacto: lê essa página quando falta algo.
     if (!signals.whatsapp || !signals.email || !signals.instagram) {
@@ -414,10 +508,11 @@ async function inspectWebsiteOnce(url: string, countryCode?: string): Promise<We
         try {
           const contact = await fetchPublicWebsite(contactUrl.toString());
           if (contact?.response.ok) {
-            const extra = extractContactSignals(await readLimitedText(contact.response, 400_000), finalUrl.hostname);
+            const extra = extractContactSignals(await readLimitedText(contact.response, 400_000), finalUrl.hostname, countryCode);
             signals.instagram ??= extra.instagram;
             signals.whatsapp ??= extra.whatsapp;
             signals.email ??= extra.email;
+            signals.whatsappWidget = signals.whatsapp ? undefined : signals.whatsappWidget || extra.whatsappWidget;
           }
         } catch {}
       }
@@ -425,6 +520,7 @@ async function inspectWebsiteOnce(url: string, countryCode?: string): Promise<We
 
     return {
       ...signals,
+      checked: true,
       site: assessSiteQuality(html, finalUrl, responseMs, countryCode),
     };
   } catch (error) {

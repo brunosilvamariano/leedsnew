@@ -1696,6 +1696,40 @@
   cursor: wait;
 }
 
+/* Varredura completa: mesma altura do botão principal, em contorno para ficar como ação secundária. */
+.sweepButton {
+  flex: 0 0 auto;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 14px;
+  border: 1px solid #1677e8;
+  border-radius: 11px;
+  background: transparent;
+  color: #1677e8;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  transition:
+    background var(--motion-fast),
+    opacity var(--motion-fast);
+}
+
+.sweepButton:hover:not(:disabled) {
+  background: rgba(22, 119, 232, 0.08);
+}
+
+.sweepButton:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.sweepButton:focus-visible {
+  outline: 2px solid #1677e8;
+  outline-offset: 2px;
+}
+
 .liveSearchButton svg {
   width: 15px;
   height: 15px;

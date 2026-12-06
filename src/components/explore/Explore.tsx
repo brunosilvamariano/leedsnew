@@ -77,11 +77,17 @@ type SearchPayload = {
   companies?: Company[];
   message?: string;
   meta?: {
+    /** "sweep" = varredura completa (várias partes da cidade); passa dos 60 resultados. */
+    mode?: "search" | "sweep";
     resultCount: number;
     pagesFetched: number;
     maxPerQuery: number;
     durationMs: number;
     source: string;
+    calls?: number;
+    cells?: number;
+    monthlyUsed?: number;
+    monthlyCap?: number;
   };
 };
 
@@ -119,10 +125,22 @@ function companyLocation(company: Company) {
     .join(" · ");
 }
 
+const LIKELY_WHATSAPP_LABEL = {
+  widget: "site tem botão de WhatsApp; confirme o número",
+  mobile: "celular, provável WhatsApp",
+  landline: "fixo, pode ter WhatsApp Business",
+} as const;
+
 function whatsappLabel(company: Company) {
   if (company.whatsapp) return "WhatsApp encontrado no site ou no link do Google";
-  if (company.whatsappLikely) return "Telemóvel: provável WhatsApp (não confirmado)";
-  return "WhatsApp não encontrado";
+  if (company.whatsappLikely) return `Não confirmado: ${LIKELY_WHATSAPP_LABEL[company.whatsappLikelyKind ?? "mobile"]}`;
+  return company.whatsappChecked ? "WhatsApp não encontrado no site" : "WhatsApp não verificado (sem site para analisar)";
+}
+
+function instagramLabel(company: Company) {
+  if (company.instagram) return "Possui Instagram";
+  // Buscas antigas não tinham essa informação: tratadas como não verificadas.
+  return company.instagramChecked ? "Instagram não encontrado no site" : "Instagram não verificado (sem site para analisar)";
 }
 
 /** Site próprio fora do ar ou com nota abaixo de 70: oportunidade de refazer. */
@@ -430,7 +448,7 @@ export function Explore() {
     setWithPhone(false);
   };
 
-  const runLiveSearch = async () => {
+  const runLiveSearch = async (mode: "search" | "sweep" = "search") => {
     if (!query.trim()) {
       setQueryError(true);
       return;
@@ -439,11 +457,18 @@ export function Explore() {
     if (!countryCode) {
       return;
     }
+    if (mode === "sweep" && !city) {
+      setSearchStatus("error");
+      setSearchMessage("Escolha uma cidade para a varredura completa: ela divide a cidade em partes para achar todas as empresas.");
+      return;
+    }
 
     setSearching(true);
     setSearchStatus("idle");
     setSearchMessage(
-      `Consultando empresas reais em ${countryName} e analisando a presença digital...`,
+      mode === "sweep"
+        ? `Varredura completa em ${city}: consultando cada parte da cidade e lendo os sites. Pode levar alguns minutos...`
+        : `Consultando empresas reais em ${countryName} e analisando a presença digital...`,
     );
     setCurrentPage(1);
 
@@ -454,6 +479,7 @@ export function Explore() {
         country: countryCode,
         countryName,
       });
+      if (mode === "sweep") params.set("mode", "sweep");
       if (regionName) params.set("region", regionName);
       if (city) params.set("city", city);
 
@@ -526,6 +552,8 @@ export function Explore() {
         instagram?: string;
         whatsapp?: string;
         email?: string;
+        whatsappWidget?: boolean;
+        checked?: boolean;
         site?: { status: Company["websiteStatus"]; health?: number; issues: { code: string; label: string }[]; note?: string };
       };
     };
@@ -536,6 +564,14 @@ export function Explore() {
       instagram: signals.instagram ?? company.instagram,
       whatsapp: signals.whatsapp ?? company.whatsapp,
       whatsappLikely: signals.whatsapp ?? company.whatsapp ? undefined : company.whatsappLikely,
+      whatsappLikelyKind:
+        signals.whatsapp ?? company.whatsapp
+          ? undefined
+          : signals.whatsappWidget && company.whatsappLikely
+            ? "widget"
+            : company.whatsappLikelyKind,
+      instagramChecked: company.instagramChecked || Boolean(signals.checked),
+      whatsappChecked: company.whatsappChecked || Boolean(signals.checked),
       email: signals.email ?? company.email,
       websiteStatus: signals.site?.status,
       websiteHealth: signals.site?.health,
@@ -642,7 +678,7 @@ export function Explore() {
     } catch {}
   };
 
-  const limitReached = searchMeta?.resultCount === searchMeta?.maxPerQuery;
+  const limitReached = searchMeta?.mode !== "sweep" && searchMeta?.resultCount === searchMeta?.maxPerQuery;
 
   // Cobertura da análise: quantos sites desta busca foram realmente lidos.
   const siteCoverage = useMemo(() => {
@@ -848,6 +884,15 @@ export function Explore() {
           </div>
           <button
             type="button"
+            className={styles.sweepButton}
+            disabled={searching}
+            onClick={() => void runLiveSearch("sweep")}
+            title="Divide a cidade em partes e junta tudo, passando dos 60 resultados. Usa mais da cota grátis do Google (até 90 chamadas). Dica: separe variações por vírgula, ex.: contabilidade, contador, escritório contábil."
+          >
+            Varredura completa
+          </button>
+          <button
+            type="button"
             className={styles.liveSearchButton}
             disabled={searching}
             onClick={() => void runLiveSearch()}
@@ -868,7 +913,7 @@ export function Explore() {
           <p>
             {searchMessage}
             {limitReached
-              ? " Estes são os primeiros 60 resultados disponibilizados pelo Google Places para esta consulta."
+              ? " Estes são os primeiros 60 resultados disponibilizados pelo Google Places para esta consulta. Use a varredura completa para ver todas."
               : ""}
           </p>
         </div>
@@ -1087,16 +1132,8 @@ export function Explore() {
                         <span
                           data-on={Boolean(company.instagram)}
                           data-kind="instagram"
-                          title={
-                            company.instagram
-                              ? "Possui Instagram"
-                              : "Instagram não encontrado"
-                          }
-                          aria-label={
-                            company.instagram
-                              ? "Possui Instagram"
-                              : "Instagram não encontrado"
-                          }
+                          title={instagramLabel(company)}
+                          aria-label={instagramLabel(company)}
                         >
                           <Icon name="instagram" />
                         </span>
@@ -1216,7 +1253,7 @@ export function Explore() {
                             <span
                               data-on={Boolean(company.instagram)}
                               data-kind="instagram"
-                              title="Instagram"
+                              title={instagramLabel(company)}
                             >
                               <Icon name="instagram" />
                             </span>
@@ -1378,7 +1415,7 @@ export function Explore() {
               <ContactRow
                 icon="instagram"
                 label="Instagram"
-                value={selected.instagram ?? "Não encontrado"}
+                value={selected.instagram ?? (selected.instagramChecked ? "Não encontrado no site" : "Não verificado (sem site para analisar)")}
                 href={
                   selected.instagram
                     ? externalUrl(selected.instagram, "instagram")
@@ -1392,8 +1429,10 @@ export function Explore() {
                 value={
                   selected.whatsapp ??
                   (selected.whatsappLikely
-                    ? `${selected.whatsappLikely} · provável (telemóvel, não confirmado)`
-                    : "Não encontrado")
+                    ? `${selected.whatsappLikely} · ${LIKELY_WHATSAPP_LABEL[selected.whatsappLikelyKind ?? "mobile"]}`
+                    : selected.whatsappChecked
+                      ? "Não encontrado no site"
+                      : "Não verificado (sem site para analisar)")
                 }
                 href={
                   selected.whatsapp || selected.whatsappLikely
