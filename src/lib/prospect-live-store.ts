@@ -61,8 +61,16 @@ export function readStoredCompanies(key: "leads" | "favorites"): Company[] {
     .filter((r) => r.kind === (key === "leads" ? "lead" : "favorite"))
     .map((r) => r.data as unknown as Company);
 }
+
+// O histórico mantém uma amostra compatível com o limite da API de registros.
+// A varredura completa continua exibindo todos os resultados na tela atual.
+const SEARCH_HISTORY_COMPANY_LIMIT = 60;
+
 export async function storeLiveSearch(snapshot: SearchSnapshot) {
-  await saveRecord("search", snapshot);
+  await saveRecord("search", {
+    ...snapshot,
+    companies: snapshot.companies.slice(0, SEARCH_HISTORY_COMPANY_LIMIT),
+  });
 }
 export async function addLeadCompany(company: Company) {
   if (!readStoredCompanies("leads").some((c) => c.id === company.id))
