@@ -509,20 +509,29 @@ export function Explore() {
       setSearchMeta(payload.meta);
       setSearchMessage(payload.message ?? "Busca concluída");
 
-      await storeLiveSearch({
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        createdAt: new Date().toISOString(),
-        query: appliedSearch.query,
-        state: appliedSearch.regionCode,
-        regionName: appliedSearch.regionName,
-        countryCode: appliedSearch.countryCode,
-        countryName: appliedSearch.countryName,
-        city: appliedSearch.city,
-        resultCount: payload.meta?.resultCount ?? companies.length,
-        pagesFetched: payload.meta?.pagesFetched ?? 1,
-        durationMs: payload.meta?.durationMs ?? 0,
-        companies,
-      });
+      try {
+        await storeLiveSearch({
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          createdAt: new Date().toISOString(),
+          query: appliedSearch.query,
+          state: appliedSearch.regionCode,
+          regionName: appliedSearch.regionName,
+          countryCode: appliedSearch.countryCode,
+          countryName: appliedSearch.countryName,
+          city: appliedSearch.city,
+          resultCount: payload.meta?.resultCount ?? companies.length,
+          pagesFetched: payload.meta?.pagesFetched ?? 1,
+          durationMs: payload.meta?.durationMs ?? 0,
+          companies,
+        });
+      } catch (historyError) {
+        // A consulta já terminou com sucesso. Uma falha no histórico não pode
+        // apagar as empresas encontradas nem transformar a busca em erro.
+        console.error("Search history save failed", historyError);
+        setSearchMessage(
+          `${payload.message ?? "Busca concluída"} O resultado está disponível, mas não foi possível salvá-lo no histórico.`,
+        );
+      }
     } catch (error) {
       setLiveCompanies([]);
       setApplied(null);
