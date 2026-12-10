@@ -145,7 +145,13 @@ Em Configurações, preencha seu nome, empresa, oferta e benefício. Os padrões
 
 Explorar recalcula a prioridade conforme o perfil, esconde empresas já salvas por padrão e explica motivos, cuidados e perguntas para abordar. Meus leads e Pipeline exibem prioridade e próximo retorno. Registre decisor, necessidade confirmada, orçamento, prazo e motivo de perda. O filtro de retornos pendentes usa atividades da agenda, sem confundir tentativas de envio incertas com compromissos.
 
-## Enviar WhatsApp diretamente pelo Bizpeek
+## WhatsApp online na Vercel
+
+A publicação inclui o daemon `whatsapp`, com sessão criptografada no PostgreSQL e uma caixa de saída privada. Abra **Conectar WhatsApp** no menu ou `/whatsapp`, clique em conectar e escaneie o QR code pelo celular. O computador do usuário pode ficar desligado; o serviço usa a cota do plano Vercel. Não há upgrade pago automático. No Hobby, a cota mensal pode pausar o daemon antes do fim do mês. Detalhes operacionais e limites: [worker/whatsapp/README.md](worker/whatsapp/README.md).
+
+`DATABASE_URL` e `BETTER_AUTH_SECRET` já configurados na produção são usados pelo daemon. A migration adiciona três tabelas próprias, sem alterar os dados existentes do CRM. O modo online é automático quando `VERCEL=1`; localmente, `WHATSAPP_MODE=cloud` permite testá-lo em banco separado. O histórico diferencia envio confirmado pelo cliente WhatsApp, falha e resultado incerto; não confirma entrega/leitura. Respostas continuam no WhatsApp.
+
+## Alternativa local: enviar WhatsApp diretamente pelo Bizpeek
 
 O botão **Enviar pelo Bizpeek** envia uma mensagem individual pelo seu WhatsApp conectado via QR Code. As respostas continuam no WhatsApp. Esta integração usa WhatsApp Web, sem API oficial. Depende de um processo local persistente e pode exigir reconexão após mudanças do WhatsApp.
 

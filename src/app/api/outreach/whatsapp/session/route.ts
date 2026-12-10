@@ -41,7 +41,11 @@ async function handle(method: "GET" | "POST" | "DELETE", request?: Request) {
       { headers },
     );
   return NextResponse.json(
-    { configured: true, ...(await whatsappSession(config, method)) },
+    {
+      configured: true,
+      mode: config.cloud ? "cloud" : "local",
+      ...(await whatsappSession(config, method)),
+    },
     { headers },
   );
 }

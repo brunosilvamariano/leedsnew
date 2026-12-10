@@ -1,7 +1,11 @@
 import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 
-export type WhatsappBridgeConfig = { url: string; secret: string };
+export type WhatsappBridgeConfig = {
+  url: string;
+  secret: string;
+  cloud?: boolean;
+};
 export type WhatsappSession = {
   status: "disconnected" | "qr" | "connecting" | "ready" | "error";
   qrDataUrl?: string;
@@ -15,6 +19,11 @@ export type WhatsappSendResult = {
 };
 
 export function whatsappConfig(): WhatsappBridgeConfig | null {
+  if (process.env.WHATSAPP_MODE === "cloud" || process.env.VERCEL === "1") {
+    return process.env.DATABASE_URL && process.env.BETTER_AUTH_SECRET
+      ? { url: "", secret: "", cloud: true }
+      : null;
+  }
   const secret = process.env.WHATSAPP_BRIDGE_SECRET?.trim();
   if (!secret || secret.length < 32) return null;
   try {
@@ -113,6 +122,17 @@ export async function whatsappSession(
   method: "GET" | "POST" | "DELETE" = "GET",
   fetcher: typeof fetch = fetch,
 ): Promise<WhatsappSession> {
+  if (config.cloud) {
+    try {
+      return await (await import("./whatsapp-cloud")).cloudSession(method);
+    } catch {
+      return {
+        status: "error",
+        error:
+          "Não foi possível consultar o serviço online. Aguarde a conclusão da publicação.",
+      };
+    }
+  }
   try {
     const response = await fetcher(`${config.url}/session`, {
       method,
@@ -171,6 +191,19 @@ export async function sendWhatsappMessage(
   message: string,
   fetcher: typeof fetch = fetch,
 ): Promise<WhatsappSendResult> {
+  if (config.cloud) {
+    try {
+      return await (
+        await import("./whatsapp-cloud")
+      ).cloudSend(requestId, to, message);
+    } catch {
+      return {
+        status: "unknown",
+        error:
+          "Não foi possível confirmar o envio online. Confira a conversa antes de reenviar.",
+      };
+    }
+  }
   try {
     const response = await fetcher(`${config.url}/messages`, {
       method: "POST",

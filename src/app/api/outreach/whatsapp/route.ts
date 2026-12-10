@@ -24,6 +24,7 @@ const inputSchema = z
     followUpAt: z.iso.datetime().optional(),
   })
   .strict();
+export const maxDuration = 60;
 const json = (data: unknown, status = 200) =>
   NextResponse.json(data, {
     status,
@@ -172,6 +173,13 @@ export async function POST(request: Request) {
       requestId: body.requestId,
       fingerprint,
       recipient: target.digits,
+      recipientSnapshot: {
+        whatsapp: data.whatsapp ?? null,
+        whatsappLikely: data.whatsappLikely ?? null,
+        phone: data.phone ?? null,
+        countryCode: data.countryCode ?? null,
+      },
+      ...(body.followUpAt ? { followUpAt: body.followUpAt } : {}),
     },
   };
   try {
@@ -268,6 +276,22 @@ export async function POST(request: Request) {
   try {
     await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${user.id}), hashtext(${lead.id}))`;
+      if (config.cloud && result.status === "unknown") {
+        const saved = await tx.workspaceRecord.findFirst({
+          where: { id: eventId, userId: user.id, kind: "event" },
+        });
+        const observed = (
+          saved?.data as { outreach?: { status?: string; providerId?: string } }
+        )?.outreach;
+        if (observed?.status === "sent" || observed?.status === "failed") {
+          Object.assign(result, {
+            status: observed.status,
+            ...(observed.providerId ? { providerId: observed.providerId } : {}),
+          });
+          completed.done = observed.status === "sent";
+          completed.outreach = { ...event.outreach, ...result };
+        }
+      }
       await tx.workspaceRecord.update({
         where: { id: eventId },
         data: { data: completed },
@@ -292,7 +316,7 @@ export async function POST(request: Request) {
               } as Prisma.InputJsonValue,
             },
           });
-          if (body.followUpAt)
+          if (body.followUpAt && !config.cloud)
             await tx.workspaceRecord.create({
               data: {
                 id: `${eventId}_followup`,

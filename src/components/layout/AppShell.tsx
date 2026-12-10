@@ -15,6 +15,7 @@ const navigation: [string, string, IconName][] = [
   ["/dashboard", "Visão geral", "dashboard"],
   ["/explorar", "Explorar empresas", "target"],
   ["/leads", "Meus leads", "lead"],
+  ["/whatsapp", "Conectar WhatsApp", "whatsapp"],
   ["/pipeline", "Pipeline", "pipeline"],
   ["/agenda", "Calendário", "calendar"],
   ["/favoritos", "Favoritos", "star"],

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 export type WhatsAppSession = {
   configured: boolean;
+  mode?: "cloud" | "local";
   status: "disconnected" | "qr" | "connecting" | "ready" | "error";
   qrDataUrl?: string;
   account?: string;
@@ -61,6 +62,7 @@ export function WhatsAppConnection() {
         setMessage("");
         setSession({
           configured: data.configured,
+          mode: data.mode === "cloud" ? "cloud" : "local",
           status: data.status as WhatsAppSession["status"],
           qrDataUrl:
             typeof data.qrDataUrl === "string" ? data.qrDataUrl : undefined,
@@ -144,8 +146,14 @@ export function WhatsAppConnection() {
       </div>
       {session?.configured === false && (
         <p>
-          A conexão local precisa ser iniciada no computador onde o Bizpeek está
-          rodando.
+          A conexão do WhatsApp ainda precisa ser configurada no ambiente deste
+          Bizpeek.
+        </p>
+      )}
+      {session?.mode === "cloud" && (
+        <p>
+          Conexão online: o serviço funciona na nuvem e guarda sua sessão de
+          forma criptografada. Você pode fechar o computador depois de conectar.
         </p>
       )}
       {connected && (

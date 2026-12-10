@@ -1,4 +1,13 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "if [ \"$VERCEL_ENV\" = \"production\" ]; then npm run db:deploy; fi && npm run build"
+  "buildCommand": "if [ \"$VERCEL_ENV\" = \"production\" ]; then npm run db:deploy; fi && npm run build",
+  "daemons": {
+    "whatsapp": {
+      "root": "worker/whatsapp",
+      "entrypoint": "Dockerfile",
+      "instances": { "iad1": 1 },
+      "resources": { "requests": { "memory": "1Gi" } },
+      "terminationGracePeriodSeconds": 30
+    }
+  }
 }

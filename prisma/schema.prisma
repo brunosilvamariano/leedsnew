@@ -186,6 +186,35 @@ model WorkspaceRecord {
   updatedAt DateTime @updatedAt
   @@index([userId, kind, createdAt])
 }
+model WhatsappRuntime {
+  id String @id
+  wanted Boolean @default(false)
+  status String @default("disconnected")
+  qr String?
+  qrAt DateTime? @db.Timestamptz(6)
+  account String?
+  error String?
+  heartbeat DateTime? @db.Timestamptz(6)
+  workerId String?
+  leaseUntil DateTime? @db.Timestamptz(6)
+  generation Int @default(0)
+}
+model WhatsappSessionArchive {
+  id String @id
+  encrypted Bytes
+  updatedAt DateTime @default(now()) @db.Timestamptz(6)
+}
+model WhatsappOutbox {
+  id String @id
+  recipient String
+  message String
+  state String @default("pending")
+  providerId String?
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  claimedAt DateTime? @db.Timestamptz(6)
+  finishedAt DateTime? @db.Timestamptz(6)
+  @@index([state, createdAt], map:"WhatsappOutbox_pending")
+}
 model Subscription {
   id String @id @default(cuid())
   userId String @unique
