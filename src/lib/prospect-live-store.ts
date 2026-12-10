@@ -1,4 +1,5 @@
 import type { Company } from "@/data/companies";
+import { qualifyCompany } from "./prospect-qualification";
 
 export type SearchSnapshot = {
   id: string;
@@ -47,10 +48,13 @@ export function readSearchHistory(): SearchHistoryMetric[] {
         noWebsite: s.companies.filter((c) => !c.website).length,
         instagram: s.companies.filter((c) => c.instagram).length,
         whatsapp: s.companies.filter((c) => c.whatsapp).length,
-        highPotential: s.companies.filter((c) => c.score >= 86).length,
+        highPotential: s.companies.filter(
+          (c) => qualifyCompany(c).priority === "Alta",
+        ).length,
         averageScore: s.companies.length
           ? Math.round(
-              s.companies.reduce((a, c) => a + c.score, 0) / s.companies.length,
+              s.companies.reduce((a, c) => a + qualifyCompany(c).score, 0) /
+                s.companies.length,
             )
           : 0,
       };
@@ -69,12 +73,21 @@ const SEARCH_HISTORY_COMPANY_LIMIT = 60;
 export async function storeLiveSearch(snapshot: SearchSnapshot) {
   await saveRecord("search", {
     ...snapshot,
-    companies: snapshot.companies.slice(0, SEARCH_HISTORY_COMPANY_LIMIT),
+    companies: [...snapshot.companies]
+      .sort((a, b) => qualifyCompany(b).score - qualifyCompany(a).score)
+      .slice(0, SEARCH_HISTORY_COMPANY_LIMIT),
   });
 }
+const pendingLeadAdds = new Map<string, Promise<void>>();
 export async function addLeadCompany(company: Company) {
-  if (!readStoredCompanies("leads").some((c) => c.id === company.id))
-    await saveRecord("lead", { ...company, stage: "Novo", value: 0 });
+  const pending = pendingLeadAdds.get(company.id);
+  if (pending) return pending;
+  if (readStoredCompanies("leads").some((c) => c.id === company.id)) return;
+  const operation = saveRecord("lead", { ...company, stage: "Novo", value: 0 })
+    .then(() => {})
+    .finally(() => pendingLeadAdds.delete(company.id));
+  pendingLeadAdds.set(company.id, operation);
+  return operation;
 }
 export async function toggleFavoriteCompany(company: Company) {
   const existing = allRecords().find(

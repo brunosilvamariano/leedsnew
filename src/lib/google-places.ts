@@ -1,8 +1,19 @@
 import type { Company } from "@/data/companies";
-import { extractContactSignals, inspectWebsite, mapWithConcurrency, type WebsiteSignals } from "@/lib/website-signals";
-import { languageForCountry, localCountryName, locationConnector } from "@/lib/country-language";
+import { qualifyCompany } from "@/lib/prospect-qualification";
+import {
+  extractContactSignals,
+  inspectWebsite,
+  mapWithConcurrency,
+  type WebsiteSignals,
+} from "@/lib/website-signals";
+import {
+  languageForCountry,
+  localCountryName,
+  locationConnector,
+} from "@/lib/country-language";
 
-const GOOGLE_TEXT_SEARCH_URL = "https://places.googleapis.com/v1/places:searchText";
+const GOOGLE_TEXT_SEARCH_URL =
+  "https://places.googleapis.com/v1/places:searchText";
 const MAX_RESULTS = 60;
 const GOOGLE_MAX_ATTEMPTS = 4;
 const GOOGLE_RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
@@ -41,18 +52,39 @@ type GoogleTextSearchResponse = {
 
 function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
-  return ((parts[0]?.[0] ?? "E") + (parts[1]?.[0] ?? parts[0]?.[1] ?? "M")).toUpperCase();
+  return (
+    (parts[0]?.[0] ?? "E") + (parts[1]?.[0] ?? parts[0]?.[1] ?? "M")
+  ).toUpperCase();
 }
 
 function component(place: GooglePlace, ...types: string[]) {
-  return place.addressComponents?.find((item) => item.types?.some((type) => types.includes(type)));
+  return place.addressComponents?.find((item) =>
+    item.types?.some((type) => types.includes(type)),
+  );
 }
 
 function placeLocation(place: GooglePlace) {
   const countryComponent = component(place, "country");
-  const stateComponent = component(place, "administrative_area_level_1", "administrative_area_level_2");
-  const cityComponent = component(place, "locality", "postal_town", "administrative_area_level_2", "administrative_area_level_3");
-  const neighborhoodComponent = component(place, "neighborhood", "sublocality_level_1", "sublocality", "sublocality_level_2", "sublocality_level_3");
+  const stateComponent = component(
+    place,
+    "administrative_area_level_1",
+    "administrative_area_level_2",
+  );
+  const cityComponent = component(
+    place,
+    "locality",
+    "postal_town",
+    "administrative_area_level_2",
+    "administrative_area_level_3",
+  );
+  const neighborhoodComponent = component(
+    place,
+    "neighborhood",
+    "sublocality_level_1",
+    "sublocality",
+    "sublocality_level_2",
+    "sublocality_level_3",
+  );
 
   return {
     country: countryComponent?.longText || "—",
@@ -65,8 +97,10 @@ function placeLocation(place: GooglePlace) {
 }
 
 /** Redes sociais, páginas de links e plataformas de marcação não contam como site próprio. */
-const NOT_OWNED_WEBSITE = /(?:^|\.)(?:instagram\.com|instagr\.am|facebook\.com|fb\.com|fb\.me|m\.me|wa\.me|wa\.link|whatsapp\.com|tiktok\.com|linkedin\.com|youtube\.com|youtu\.be|twitter\.com|x\.com|t\.me|pinterest\.com|linktr\.ee|beacons\.ai|bio\.link|linkin\.bio|lnk\.bio|taplink\.(?:cc|at|ws)|msha\.ke|campsite\.bio|linkbio\.co|booksy\.com|fresha\.com|treatwell\.[a-z.]+|doctoralia\.[a-z.]+|google\.com|g\.page|goo\.gl|maps\.app\.goo\.gl)$/i;
-const LINK_IN_BIO = /(?:^|\.)(?:linktr\.ee|beacons\.ai|bio\.link|linkin\.bio|lnk\.bio|taplink\.(?:cc|at|ws)|msha\.ke|campsite\.bio|linkbio\.co)$/i;
+const NOT_OWNED_WEBSITE =
+  /(?:^|\.)(?:instagram\.com|instagr\.am|facebook\.com|fb\.com|fb\.me|m\.me|wa\.me|wa\.link|whatsapp\.com|tiktok\.com|linkedin\.com|youtube\.com|youtu\.be|twitter\.com|x\.com|t\.me|pinterest\.com|linktr\.ee|beacons\.ai|bio\.link|linkin\.bio|lnk\.bio|taplink\.(?:cc|at|ws)|msha\.ke|campsite\.bio|linkbio\.co|booksy\.com|fresha\.com|treatwell\.[a-z.]+|doctoralia\.[a-z.]+|google\.com|g\.page|goo\.gl|maps\.app\.goo\.gl)$/i;
+const LINK_IN_BIO =
+  /(?:^|\.)(?:linktr\.ee|beacons\.ai|bio\.link|linkin\.bio|lnk\.bio|taplink\.(?:cc|at|ws)|msha\.ke|campsite\.bio|linkbio\.co)$/i;
 
 function hostOf(url?: string) {
   if (!url) return "";
@@ -105,8 +139,14 @@ const MOBILE_PREFIX: Record<string, RegExp> = {
 function mobileWhatsapp(international?: string) {
   if (!international?.trim().startsWith("+")) return undefined;
   const digits = international.replace(/\D/g, "");
-  for (const code of Object.keys(MOBILE_PREFIX).sort((a, b) => b.length - a.length)) {
-    if (digits.startsWith(code) && MOBILE_PREFIX[code].test(digits.slice(code.length))) return `+${digits}`;
+  for (const code of Object.keys(MOBILE_PREFIX).sort(
+    (a, b) => b.length - a.length,
+  )) {
+    if (
+      digits.startsWith(code) &&
+      MOBILE_PREFIX[code].test(digits.slice(code.length))
+    )
+      return `+${digits}`;
   }
   return undefined;
 }
@@ -117,12 +157,20 @@ function brazilLandline(international?: string) {
   return /^55[1-9]{2}[2-5]\d{7}$/.test(digits) ? `+${digits}` : undefined;
 }
 
-type LikelyWhatsapp = { phone: string; kind: NonNullable<Company["whatsappLikelyKind"]> };
+type LikelyWhatsapp = {
+  phone: string;
+  kind: NonNullable<Company["whatsappLikelyKind"]>;
+};
 
 /** WhatsApp provável, do mais forte ao mais fraco: botão no site, celular, fixo no Brasil. */
-function likelyWhatsapp(international: string | undefined, signals: WebsiteSignals): LikelyWhatsapp | undefined {
+function likelyWhatsapp(
+  international: string | undefined,
+  signals: WebsiteSignals,
+): LikelyWhatsapp | undefined {
   if (signals.whatsapp) return undefined;
-  const phone = international?.trim().startsWith("+") ? `+${international.replace(/\D/g, "")}` : undefined;
+  const phone = international?.trim().startsWith("+")
+    ? `+${international.replace(/\D/g, "")}`
+    : undefined;
   if (signals.whatsappWidget && phone) return { phone, kind: "widget" };
   const mobile = mobileWhatsapp(international);
   if (mobile) return { phone: mobile, kind: "mobile" };
@@ -131,87 +179,36 @@ function likelyWhatsapp(international: string | undefined, signals: WebsiteSigna
   return undefined;
 }
 
-function opportunityScore(place: GooglePlace, signals: WebsiteSignals) {
-  const phone = Boolean(place.nationalPhoneNumber || place.internationalPhoneNumber);
-  const website = isOwnedWebsite(place.websiteUri);
-  let score = 20;
-
-  // Potencial mede a oportunidade de melhoria digital. Canais de contato
-  // aumentam a viabilidade da abordagem, mas não transformam maturidade em necessidade.
-  if (!website) score += 35;
-  else if (signals.site?.status === "unreachable") score += 32;
-  else if (typeof signals.site?.health === "number") {
-    // Site fraco é quase tão bom quanto não ter site: o cliente já entende o valor e o resultado é ruim.
-    if (signals.site.health < 50) score += 28;
-    else if (signals.site.health < 70) score += 18;
-    else if (signals.site.health < 85) score += 8;
-  }
-  // Só conta como oportunidade o que foi verificado: sem site lido, "não achou" não quer dizer "não tem".
-  if (!signals.instagram && signals.checked) score += 12;
-  if (!signals.whatsapp && signals.checked) score += 8;
-  if (!signals.email) score += 8;
-  if (phone) score += 8;
-  if (signals.whatsapp) score += 6;
-  if (signals.email) score += 4;
-  if (signals.instagram) score += 2;
-  if (place.businessStatus === "OPERATIONAL") score += 4;
-  if ((place.userRatingCount ?? 0) >= 10) score += 2;
-  if ((place.rating ?? 0) >= 4.2) score += 1;
-
-  const hasDirectContact = phone || Boolean(signals.whatsapp || signals.email || signals.instagram);
-  if (!hasDirectContact) score -= 25;
-  return Math.max(0, Math.min(99, score));
-}
-
-function scoreLabel(score: number): Company["status"] {
-  if (score >= 80) return "Alto potencial";
-  if (score >= 60) return "Médio potencial";
-  return "Baixo potencial";
-}
-
-function contactabilityScore(place: GooglePlace, signals: WebsiteSignals) {
-  let score = 0;
-  if (place.nationalPhoneNumber || place.internationalPhoneNumber) score += 30;
-  const likely = likelyWhatsapp(place.internationalPhoneNumber, signals);
-  if (signals.whatsapp) score += 30;
-  else if (likely?.kind === "widget") score += 25;
-  else if (likely?.kind === "mobile") score += 20;
-  else if (likely?.kind === "landline") score += 10;
-  if (signals.email) score += 25;
-  if (signals.instagram) score += 15;
-  return Math.min(100, score);
-}
-
-function contactabilityLabel(score: number): NonNullable<Company["contactStatus"]> {
-  if (score >= 60) return "Contato fácil";
-  if (score >= 30) return "Contato moderado";
-  return "Contato limitado";
-}
-
 function readableType(place: GooglePlace, fallback: string) {
-  if (place.primaryTypeDisplayName?.text) return place.primaryTypeDisplayName.text;
+  if (place.primaryTypeDisplayName?.text)
+    return place.primaryTypeDisplayName.text;
   if (!place.types?.length) return fallback || "Empresa local";
-  const type = place.types.find((item) => item !== "establishment" && item !== "point_of_interest") ?? place.types[0];
-  return type.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+  const type =
+    place.types.find(
+      (item) => item !== "establishment" && item !== "point_of_interest",
+    ) ?? place.types[0];
+  return type
+    .replaceAll("_", " ")
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
 const PLACE_FIELDS = [
-        "places.id",
-        "places.displayName.text",
-        "places.formattedAddress",
-        "places.addressComponents",
-        "places.nationalPhoneNumber",
-        "places.internationalPhoneNumber",
-        "places.websiteUri",
-        "places.googleMapsUri",
-        "places.businessStatus",
-        "places.types",
-        "places.primaryTypeDisplayName.text",
-        "places.location",
-        "places.rating",
-        "places.userRatingCount",
-        "nextPageToken",
-      ].join(",");
+  "places.id",
+  "places.displayName.text",
+  "places.formattedAddress",
+  "places.addressComponents",
+  "places.nationalPhoneNumber",
+  "places.internationalPhoneNumber",
+  "places.websiteUri",
+  "places.googleMapsUri",
+  "places.businessStatus",
+  "places.types",
+  "places.primaryTypeDisplayName.text",
+  "places.location",
+  "places.rating",
+  "places.userRatingCount",
+  "nextPageToken",
+].join(",");
 
 function wait(ms: number) {
   return new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -220,13 +217,18 @@ function wait(ms: number) {
 function retryDelay(response: Response, attempt: number) {
   const retryAfter = response.headers.get("retry-after");
   const seconds = retryAfter ? Number(retryAfter) : Number.NaN;
-  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(10_000, seconds * 1000);
+  if (Number.isFinite(seconds) && seconds >= 0)
+    return Math.min(10_000, seconds * 1000);
   // Espera progressiva com pequena variação para que chamadas paralelas não
   // sejam repetidas todas no mesmo instante.
   return Math.min(8_000, 750 * 2 ** attempt) + Math.floor(Math.random() * 300);
 }
 
-async function requestPage(apiKey: string, body: Record<string, unknown>, fieldMask = PLACE_FIELDS): Promise<GoogleTextSearchResponse> {
+async function requestPage(
+  apiKey: string,
+  body: Record<string, unknown>,
+  fieldMask = PLACE_FIELDS,
+): Promise<GoogleTextSearchResponse> {
   for (let attempt = 0; attempt < GOOGLE_MAX_ATTEMPTS; attempt += 1) {
     const response = await fetch(GOOGLE_TEXT_SEARCH_URL, {
       method: "POST",
@@ -237,67 +239,117 @@ async function requestPage(apiKey: string, body: Record<string, unknown>, fieldM
       },
       body: JSON.stringify(body),
       cache: "no-store",
+      signal: AbortSignal.timeout(15_000),
     });
 
-    if (response.ok) return response.json() as Promise<GoogleTextSearchResponse>;
+    if (response.ok)
+      return response.json() as Promise<GoogleTextSearchResponse>;
 
     const errorText = await response.text();
-    const canRetry = GOOGLE_RETRYABLE_STATUS.has(response.status) && attempt + 1 < GOOGLE_MAX_ATTEMPTS;
-    if (!canRetry) throw new Error(`GOOGLE_PLACES_${response.status}:${errorText.slice(0, 450)}`);
+    const canRetry =
+      GOOGLE_RETRYABLE_STATUS.has(response.status) &&
+      attempt + 1 < GOOGLE_MAX_ATTEMPTS;
+    if (!canRetry)
+      throw new Error(
+        `GOOGLE_PLACES_${response.status}:${errorText.slice(0, 450)}`,
+      );
     await wait(retryDelay(response, attempt));
   }
 
   throw new Error("GOOGLE_PLACES_RETRY_EXHAUSTED");
 }
 
-type BuildContext = { query: string; countryCode: string; countryName: string; region?: string; city?: string };
+type BuildContext = {
+  query: string;
+  countryCode: string;
+  countryName: string;
+  region?: string;
+  city?: string;
+};
 
 /** Lê o site de cada empresa e monta o registro final com notas e motivos. */
-async function buildCompanies(places: GooglePlace[], { query, countryCode, countryName, region, city }: BuildContext, concurrency = 8): Promise<Company[]> {
-  const enriched = await mapWithConcurrency(places, concurrency, async (place) => {
-    // O próprio link do Google pode ser o Instagram ou o WhatsApp da empresa.
-    const fromLink: WebsiteSignals = place.websiteUri && !isOwnedWebsite(place.websiteUri) ? extractContactSignals(place.websiteUri, undefined, countryCode) : {};
-    const inspectable = isOwnedWebsite(place.websiteUri) || LINK_IN_BIO.test(hostOf(place.websiteUri));
-    const fromPage: WebsiteSignals = inspectable ? await inspectWebsite(place.websiteUri, countryCode) : {};
-    const signals: WebsiteSignals = {
-      ...fromPage,
-      instagram: fromPage.instagram ?? fromLink.instagram,
-      whatsapp: fromPage.whatsapp ?? fromLink.whatsapp,
-      email: fromPage.email ?? fromLink.email,
-      whatsappWidget: fromPage.whatsapp || fromLink.whatsapp ? undefined : fromPage.whatsappWidget,
-    };
-    return { place, signals };
-  });
+async function buildCompanies(
+  places: GooglePlace[],
+  { query, countryCode, countryName, region, city }: BuildContext,
+  concurrency = 8,
+): Promise<Company[]> {
+  const enriched = await mapWithConcurrency(
+    places,
+    concurrency,
+    async (place) => {
+      // O próprio link do Google pode ser o Instagram ou o WhatsApp da empresa.
+      const fromLink: WebsiteSignals =
+        place.websiteUri && !isOwnedWebsite(place.websiteUri)
+          ? extractContactSignals(place.websiteUri, undefined, countryCode)
+          : {};
+      const inspectable =
+        isOwnedWebsite(place.websiteUri) ||
+        LINK_IN_BIO.test(hostOf(place.websiteUri));
+      const fromPage: WebsiteSignals = inspectable
+        ? await inspectWebsite(place.websiteUri, countryCode)
+        : {};
+      const signals: WebsiteSignals = {
+        ...fromPage,
+        instagram: fromPage.instagram ?? fromLink.instagram,
+        whatsapp: fromPage.whatsapp ?? fromLink.whatsapp,
+        email: fromPage.email ?? fromLink.email,
+        whatsappWidget:
+          fromPage.whatsapp || fromLink.whatsapp
+            ? undefined
+            : fromPage.whatsappWidget,
+      };
+      return { place, signals };
+    },
+  );
 
   return enriched.map(({ place, signals }, index) => {
     const name = place.displayName?.text?.trim() || `Empresa ${index + 1}`;
     const actual = placeLocation(place);
-    const score = opportunityScore(place, signals);
-    const contactScore = contactabilityScore(place, signals);
     const ownedWebsite = isOwnedWebsite(place.websiteUri);
     const site = ownedWebsite ? signals.site : undefined;
     const likely = likelyWhatsapp(place.internationalPhoneNumber, signals);
     const instagramChecked = Boolean(signals.instagram || signals.checked);
     const whatsappChecked = Boolean(signals.whatsapp || signals.checked);
     const likelyReason = {
-      widget: "Site tem botão de WhatsApp (confirme se é o mesmo número do Google)",
+      widget:
+        "Site tem botão de WhatsApp (confirme se é o mesmo número do Google)",
       mobile: "Telefone é celular (provável WhatsApp)",
       landline: "Telefone fixo (pode ter WhatsApp Business)",
     } as const;
     const reasons = [
-      !ownedWebsite ? "Sem website próprio" : undefined,
-      site?.status === "ok" && typeof site.health === "number" && site.health < 70 ? `Site fraco: nota ${site.health}/100` : undefined,
+      !ownedWebsite
+        ? "Site próprio não informado na fonte consultada"
+        : undefined,
+      site?.status === "ok" &&
+      typeof site.health === "number" &&
+      site.health < 70
+        ? `Verificação inicial do site: ${site.health}/100`
+        : undefined,
       ...(site?.issues ?? []).map((issue) => issue.label),
-      !signals.instagram ? (instagramChecked ? "Instagram não encontrado no site" : "Instagram não verificado (sem site para analisar)") : undefined,
+      !signals.instagram
+        ? instagramChecked
+          ? "Instagram não encontrado no site"
+          : "Instagram não verificado (sem site para analisar)"
+        : undefined,
       !signals.whatsapp && likely ? likelyReason[likely.kind] : undefined,
-      !signals.whatsapp && !likely ? (whatsappChecked ? "WhatsApp não encontrado no site" : "WhatsApp não verificado (sem site para analisar)") : undefined,
+      !signals.whatsapp && !likely
+        ? whatsappChecked
+          ? "WhatsApp não encontrado no site"
+          : "WhatsApp não verificado (sem site para analisar)"
+        : undefined,
       !signals.email ? "E-mail não identificado" : undefined,
-      place.nationalPhoneNumber || place.internationalPhoneNumber ? "Telefone público disponível" : undefined,
-      place.businessStatus === "OPERATIONAL" ? "Estabelecimento marcado como operacional" : undefined,
-      typeof place.rating === "number" ? `Avaliação ${place.rating.toFixed(1)} no Google` : undefined,
+      place.nationalPhoneNumber || place.internationalPhoneNumber
+        ? "Telefone público disponível"
+        : undefined,
+      place.businessStatus === "OPERATIONAL"
+        ? "Estabelecimento marcado como operacional"
+        : undefined,
+      typeof place.rating === "number"
+        ? `Avaliação ${place.rating.toFixed(1)} no Google`
+        : undefined,
     ].filter(Boolean) as string[];
 
-    return {
+    const company: Company = {
       id: `google:${place.id ?? `${name}-${index}`}`,
       placeId: place.id,
       initials: initials(name),
@@ -310,7 +362,10 @@ async function buildCompanies(places: GooglePlace[], { query, countryCode, count
       neighborhood: actual.neighborhood !== "—" ? actual.neighborhood : "—",
       country: actual.country !== "—" ? actual.country : countryName,
       countryCode: actual.countryCode || countryCode,
-      address: place.formattedAddress || [city, region, countryName].filter(Boolean).join(" - ") || countryName,
+      address:
+        place.formattedAddress ||
+        [city, region, countryName].filter(Boolean).join(" - ") ||
+        countryName,
       website: ownedWebsite ? place.websiteUri : undefined,
       instagram: signals.instagram,
       whatsapp: signals.whatsapp,
@@ -320,13 +375,18 @@ async function buildCompanies(places: GooglePlace[], { query, countryCode, count
       whatsappChecked,
       phone: place.internationalPhoneNumber || place.nationalPhoneNumber,
       email: signals.email,
-      score,
-      status: scoreLabel(score),
-      scoreVersion: 4,
-      contactScore,
-      contactStatus: contactabilityLabel(contactScore),
+      score: 0,
+      status: "Baixo potencial",
+      scoreVersion: 5,
       updatedAt: "Agora",
       source: "Google Places · consulta ao vivo",
+      businessStatus:
+        place.businessStatus === "OPERATIONAL" ||
+        place.businessStatus === "CLOSED_TEMPORARILY" ||
+        place.businessStatus === "CLOSED_PERMANENTLY"
+          ? place.businessStatus
+          : undefined,
+      observedAt: new Date().toISOString(),
       reasons,
       latitude: place.location?.latitude,
       longitude: place.location?.longitude,
@@ -337,6 +397,28 @@ async function buildCompanies(places: GooglePlace[], { query, countryCode, count
       websiteHealth: site?.health,
       websiteIssues: site?.issues,
       websiteNote: site?.note,
+    };
+    const qualification = qualifyCompany(company);
+    return {
+      ...company,
+      score: qualification.score,
+      status:
+        qualification.priority === "Alta"
+          ? "Alto potencial"
+          : qualification.priority === "Média"
+            ? "Médio potencial"
+            : "Baixo potencial",
+      contactScore: qualification.reach,
+      contactStatus:
+        qualification.reach >= 60
+          ? "Contato fácil"
+          : qualification.reach >= 30
+            ? "Contato moderado"
+            : "Contato limitado",
+      reasons: [
+        ...qualification.reasons,
+        ...reasons.filter((reason) => !qualification.reasons.includes(reason)),
+      ],
     } satisfies Company;
   });
 }
@@ -364,7 +446,9 @@ export async function searchGooglePlaces({
   const localCountry = localCountryName(countryCode, languageCode, countryName);
   const location = [city, region, localCountry].filter(Boolean).join(", ");
   const connector = locationConnector(languageCode);
-  const textQuery = [query || "empresas", location].filter(Boolean).join(connector ? ` ${connector} ` : ", ");
+  const textQuery = [query || "empresas", location]
+    .filter(Boolean)
+    .join(connector ? ` ${connector} ` : ", ");
   const target = Math.min(MAX_RESULTS, Math.max(1, limit));
 
   const commonBody = {
@@ -380,7 +464,10 @@ export async function searchGooglePlaces({
   let pagesFetched = 0;
 
   do {
-    const payload = await requestPage(apiKey, { ...commonBody, ...(nextPageToken ? { pageToken: nextPageToken } : {}) });
+    const payload = await requestPage(apiKey, {
+      ...commonBody,
+      ...(nextPageToken ? { pageToken: nextPageToken } : {}),
+    });
     pagesFetched += 1;
     for (const place of payload.places ?? []) {
       // Google Text Search already receives the requested city, region and
@@ -394,7 +481,13 @@ export async function searchGooglePlaces({
     nextPageToken = payload.nextPageToken;
   } while (nextPageToken && allPlaces.length < target && pagesFetched < 3);
 
-  const companies = await buildCompanies(allPlaces.slice(0, target), { query, countryCode, countryName, region, city });
+  const companies = await buildCompanies(allPlaces.slice(0, target), {
+    query,
+    countryCode,
+    countryName,
+    region,
+    city,
+  });
   return { companies, pagesFetched };
 }
 
@@ -413,8 +506,17 @@ export type SweepResult = {
 
 function validViewport(place?: GooglePlace): Viewport | undefined {
   const { low, high } = place?.viewport ?? {};
-  if (typeof low?.latitude !== "number" || typeof low.longitude !== "number" || typeof high?.latitude !== "number" || typeof high.longitude !== "number") return undefined;
-  return { low: { latitude: low.latitude, longitude: low.longitude }, high: { latitude: high.latitude, longitude: high.longitude } };
+  if (
+    typeof low?.latitude !== "number" ||
+    typeof low.longitude !== "number" ||
+    typeof high?.latitude !== "number" ||
+    typeof high.longitude !== "number"
+  )
+    return undefined;
+  return {
+    low: { latitude: low.latitude, longitude: low.longitude },
+    high: { latitude: high.latitude, longitude: high.longitude },
+  };
 }
 
 function splitViewport(area: Viewport, parts: number): Viewport[] {
@@ -424,8 +526,14 @@ function splitViewport(area: Viewport, parts: number): Viewport[] {
   for (let row = 0; row < parts; row += 1) {
     for (let col = 0; col < parts; col += 1) {
       cells.push({
-        low: { latitude: area.low.latitude + latStep * row, longitude: area.low.longitude + lngStep * col },
-        high: { latitude: area.low.latitude + latStep * (row + 1), longitude: area.low.longitude + lngStep * (col + 1) },
+        low: {
+          latitude: area.low.latitude + latStep * row,
+          longitude: area.low.longitude + lngStep * col,
+        },
+        high: {
+          latitude: area.low.latitude + latStep * (row + 1),
+          longitude: area.low.longitude + lngStep * (col + 1),
+        },
       });
     }
   }
@@ -467,7 +575,12 @@ export async function sweepGooglePlaces({
   // 1. Limites da cidade (1 chamada). Sem eles, não há como dividir a área.
   const areaPayload = await requestPage(
     apiKey,
-    { textQuery: [city, region, localCountry].filter(Boolean).join(", "), languageCode, regionCode, pageSize: 1 },
+    {
+      textQuery: [city, region, localCountry].filter(Boolean).join(", "),
+      languageCode,
+      regionCode,
+      pageSize: 1,
+    },
     "places.viewport",
   );
   calls += 1;
@@ -476,7 +589,9 @@ export async function sweepGooglePlaces({
 
   // 2. Fila de partes: 3x3 da cidade, para cada variação do nicho. Parte com 60 resultados é dividida em 4.
   type Task = { query: string; cell: Viewport; depth: number };
-  const queue: Task[] = queries.flatMap((query) => splitViewport(area, 3).map((cell) => ({ query, cell, depth: 0 })));
+  const queue: Task[] = queries.flatMap((query) =>
+    splitViewport(area, 3).map((cell) => ({ query, cell, depth: 0 })),
+  );
   const places = new Map<string, GooglePlace>();
   let cells = 0;
   let saturatedCells = 0;
@@ -498,13 +613,13 @@ export async function sweepGooglePlaces({
       let payload: GoogleTextSearchResponse;
       try {
         payload = await requestPage(apiKey, {
-        textQuery: task.query,
-        languageCode,
-        regionCode,
-        pageSize: 20,
-        includePureServiceAreaBusinesses: true,
-        locationRestriction: { rectangle: task.cell },
-        ...(pageToken ? { pageToken } : {}),
+          textQuery: task.query,
+          languageCode,
+          regionCode,
+          pageSize: 20,
+          includePureServiceAreaBusinesses: true,
+          locationRestriction: { rectangle: task.cell },
+          ...(pageToken ? { pageToken } : {}),
         });
       } catch (error) {
         console.error("Sweep page failed", error);
@@ -520,7 +635,14 @@ export async function sweepGooglePlaces({
     cells += 1;
     // 60 resultados = o Google cortou. Divide a parte em 4 para achar o resto (uma vez só).
     if (found >= MAX_RESULTS) {
-      if (task.depth < 1) queue.push(...splitViewport(task.cell, 2).map((cell) => ({ query: task.query, cell, depth: task.depth + 1 })));
+      if (task.depth < 1)
+        queue.push(
+          ...splitViewport(task.cell, 2).map((cell) => ({
+            query: task.query,
+            cell,
+            depth: task.depth + 1,
+          })),
+        );
       else saturatedCells += 1;
     }
   };
@@ -540,6 +662,18 @@ export async function sweepGooglePlaces({
 
   const all = [...places.values()];
   if (all.length > maxCompanies) stoppedByLimit = true;
-  const companies = await buildCompanies(all.slice(0, maxCompanies), { query: queries[0], countryCode, countryName, region, city }, 12);
-  return { companies, calls, cells, saturatedCells, stoppedByBudget, stoppedByLimit, stoppedByError };
+  const companies = await buildCompanies(
+    all.slice(0, maxCompanies),
+    { query: queries[0], countryCode, countryName, region, city },
+    12,
+  );
+  return {
+    companies,
+    calls,
+    cells,
+    saturatedCells,
+    stoppedByBudget,
+    stoppedByLimit,
+    stoppedByError,
+  };
 }

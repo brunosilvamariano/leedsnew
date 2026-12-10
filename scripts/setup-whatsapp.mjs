@@ -1,0 +1,33 @@
+import { randomBytes } from "node:crypto";
+import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const file = resolve(root, ".env");
+const bridgeDir = resolve(root, "bridge", "whatsapp");
+let current = await readFile(file, "utf8").catch(error => { if (error.code === "ENOENT") return ""; throw error; });
+const read = key => current.match(new RegExp(`^${key}=["']?([^"'\\r\\n]*)`, "m"))?.[1]?.trim();
+const set = (key, value) => {
+  const expression = new RegExp(`^${key}=.*$`, "m");
+  const line = `${key}="${value}"`;
+  current = expression.test(current) ? current.replace(expression, line) : `${current.trimEnd()}\n${line}\n`;
+};
+const email = process.argv[2]?.trim().toLowerCase();
+if (email && !/^[^\s@"'\\]+@[^\s@"'\\]+\.[^\s@"'\\]+$/.test(email)) throw new Error("Informe o e-mail da sua conta Bizpeek, sem espaços.");
+const secret = read("WHATSAPP_BRIDGE_SECRET") || randomBytes(32).toString("hex");
+if (secret.length < 32 || !/^[A-Za-z0-9_-]+$/.test(secret)) throw new Error("A chave de conexão existente não é válida; confira WHATSAPP_BRIDGE_SECRET no .env.");
+set("WHATSAPP_BRIDGE_SECRET", secret);
+set("WHATSAPP_BRIDGE_URL", "http://127.0.0.1:3210");
+if (email) set("WHATSAPP_ALLOWED_USER_EMAILS", [...new Set([...(read("WHATSAPP_ALLOWED_USER_EMAILS") || "").split(",").filter(Boolean), email])].join(","));
+if (!read("WHATSAPP_DAILY_LIMIT")) set("WHATSAPP_DAILY_LIMIT", "30");
+await mkdir(bridgeDir, { recursive: true });
+const bridgeEnvFile = resolve(bridgeDir, ".env");
+let bridgeEnv = await readFile(bridgeEnvFile, "utf8").catch(error => { if (error.code === "ENOENT") return ""; throw error; });
+const secretLine = `WHATSAPP_BRIDGE_SECRET="${secret}"`;
+bridgeEnv = /^WHATSAPP_BRIDGE_SECRET=.*$/m.test(bridgeEnv) ? bridgeEnv.replace(/^WHATSAPP_BRIDGE_SECRET=.*$/m, secretLine) : `${bridgeEnv.trimEnd()}\n${secretLine}\n`;
+await writeFile(bridgeEnvFile, bridgeEnv);
+await writeFile(file, current);
+console.log("Conexão local configurada. Nenhuma chave foi exibida.");
+console.log(email ? "Sua conta foi autorizada para usar o WhatsApp conectado." : "Por padrão, somente administradores usam o remetente. Para autorizar sua conta: npm run whatsapp:setup -- seu-email");
+console.log("Execute npm run whatsapp:install uma vez, depois npm run whatsapp:start em outro terminal. Reinicie o Bizpeek e conecte o QR code em Configurações.");

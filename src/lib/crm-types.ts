@@ -15,6 +15,14 @@ export type LeadData = Company & {
   contactAt?: string;
   description?: string;
   paymentPlan?: PaymentPlan;
+  decisionMaker?: string;
+  confirmedNeed?: string;
+  budget?: string;
+  timing?: string;
+  lossReason?: string;
+  doNotContact?: boolean;
+  whatsappOptIn?: boolean;
+  whatsappConsentNote?: string;
 };
 export type NoteData = {
   title: string;
@@ -32,6 +40,12 @@ export type EventData = {
   detail: string;
   done: boolean;
   type: string;
+  outreach?: {
+    channel?: string;
+    status?: "manual" | "pending" | "sent" | "failed" | "unknown";
+    providerId?: string;
+    requestId?: string;
+  };
 };
 export type RecordItem<T = Record<string, unknown>> = {
   id: string;

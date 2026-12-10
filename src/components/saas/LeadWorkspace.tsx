@@ -1,7 +1,12 @@
 "use client";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { stages, type LeadData, type RecordItem } from "@/lib/crm-types";
+import {
+  stages,
+  type LeadData,
+  type RecordItem,
+  type EventData,
+} from "@/lib/crm-types";
 import {
   useRecords,
   saveRecord,
@@ -12,9 +17,83 @@ import { Empty, Heading, Modal, money } from "./Shared";
 import { DealPayments, PaymentSummary } from "./DealPayments";
 import { paymentTotals, reais } from "@/lib/payment-plan";
 import { dateKey } from "@/lib/calendar-dates";
+import { qualifyCompany } from "@/lib/prospect-qualification";
+import { useProspectProfile } from "./ProspectProfile";
+import { WhatsAppComposer } from "./WhatsAppComposer";
+
+function outreachBlocked(lead: LeadData) {
+  return Boolean(
+    lead.doNotContact ||
+    lead.stage === "Ganho" ||
+    lead.stage === "Perdido" ||
+    lead.businessStatus === "CLOSED_PERMANENTLY" ||
+    lead.businessStatus === "CLOSED_TEMPORARILY",
+  );
+}
+function dateLabel(value: string) {
+  return new Date(value).toLocaleString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
 
 export function LeadWorkspace({ pipeline = false }: { pipeline?: boolean }) {
   const leads = useRecords<LeadData>("lead");
+  const events = useRecords<EventData>("event");
+  const { profile } = useProspectProfile();
+  const [messageRow, setMessageRow] = useState<RecordItem<LeadData> | null>(
+    null,
+  );
+  const [queue, setQueue] = useState("Todos");
+  const [sort, setSort] = useState("priority");
+  const [contactBusy, setContactBusy] = useState<string | null>(null);
+  const closeMessage = useCallback(() => setMessageRow(null), []);
+  const wonClients = useMemo(
+    () =>
+      leads.filter((row) => row.data.stage === "Ganho").map((row) => row.data),
+    [leads],
+  );
+  const qualifications = useMemo(
+    () =>
+      new Map(
+        leads.map((row) => [
+          row.id,
+          qualifyCompany(row.data, profile, wonClients),
+        ]),
+      ),
+    [leads, profile, wonClients],
+  );
+  const nextEvents = useMemo(() => {
+    const next = new Map<string, RecordItem<EventData>>();
+    for (const event of events) {
+      if (event.data.done || event.data.outreach || !event.data.leadId)
+        continue;
+      const current = next.get(event.data.leadId);
+      if (!current || event.data.date < current.data.date)
+        next.set(event.data.leadId, event);
+    }
+    return next;
+  }, [events]);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const isDue = (row: RecordItem<LeadData>) =>
+    !outreachBlocked(row.data) &&
+    Boolean(
+      nextEvents.get(row.id) &&
+      new Date(nextEvents.get(row.id)!.data.date).getTime() <= now,
+    );
+  const freshCount = leads.filter(
+    (row) =>
+      !outreachBlocked(row.data) &&
+      (row.data.stage || "Novo") === "Novo" &&
+      !row.data.contactAt,
+  ).length;
+  const dueCount = leads.filter(isDue).length;
   const [query, setQuery] = useState(""),
     [paymentRow, setPaymentRow] = useState<RecordItem<LeadData> | null>(null),
     [stage, setStage] = useState("Todos"),
@@ -34,13 +113,45 @@ export function LeadWorkspace({ pipeline = false }: { pipeline?: boolean }) {
     },
     { received: 0, remaining: 0, overdue: 0 },
   );
-  const filtered = leads.filter(
-    (r) =>
-      `${r.data.name} ${r.data.email || ""} ${r.data.niche}`
-        .toLowerCase()
-        .includes(query.toLowerCase()) &&
-      (stage === "Todos" || (r.data.stage || "Novo") === stage),
-  );
+  const filtered = leads
+    .filter((row) => {
+      const matches =
+        `${row.data.name} ${row.data.email || ""} ${row.data.niche} ${row.data.city} ${row.data.decisionMaker || ""}`
+          .toLowerCase()
+          .includes(query.toLowerCase());
+      if (
+        !matches ||
+        (stage !== "Todos" && (row.data.stage || "Novo") !== stage)
+      )
+        return false;
+      if (queue === "Retornos pendentes") return isDue(row);
+      if (queue === "Novos contatos")
+        return (
+          !outreachBlocked(row.data) &&
+          (row.data.stage || "Novo") === "Novo" &&
+          !row.data.contactAt
+        );
+      if (queue === "Alta prioridade")
+        return (
+          !outreachBlocked(row.data) &&
+          qualifications.get(row.id)?.priority === "Alta"
+        );
+      if (queue === "Não contatar") return Boolean(row.data.doNotContact);
+      return true;
+    })
+    .sort((a, b) => {
+      if (sort === "name")
+        return a.data.name.localeCompare(b.data.name, "pt-BR");
+      if (sort === "next")
+        return (nextEvents.get(a.id)?.data.date || "9999").localeCompare(
+          nextEvents.get(b.id)?.data.date || "9999",
+        );
+      return (
+        Number(outreachBlocked(a.data)) - Number(outreachBlocked(b.data)) ||
+        (qualifications.get(b.id)?.score || 0) -
+          (qualifications.get(a.id)?.score || 0)
+      );
+    });
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setBusy(true);
@@ -60,7 +171,7 @@ export function LeadWorkspace({ pipeline = false }: { pipeline?: boolean }) {
       neighborhood: "",
       address: "",
       score: 0,
-      status: "Médio",
+      status: "Baixo potencial",
       updatedAt: new Date().toISOString(),
       source: "Cadastro manual",
       reasons: [],
@@ -71,6 +182,28 @@ export function LeadWorkspace({ pipeline = false }: { pipeline?: boolean }) {
       state: String(f.get("state")),
       email: String(f.get("email")),
       phone: String(f.get("phone")),
+      website: String(f.get("website") || "").trim(),
+      ...(old &&
+      String(f.get("website") || "").trim() !== (old.data.website || "")
+        ? {
+            websiteStatus: undefined,
+            websiteHealth: undefined,
+            websiteIssues: undefined,
+            websiteNote: undefined,
+            instagramChecked: false,
+            whatsappChecked: false,
+          }
+        : {}),
+      whatsapp: String(f.get("whatsapp") || "").trim(),
+      countryCode: String(f.get("countryCode") || "BR")
+        .trim()
+        .toUpperCase(),
+      decisionMaker: String(f.get("decisionMaker") || "").trim(),
+      confirmedNeed: String(f.get("confirmedNeed") || "").trim(),
+      budget: String(f.get("budget") || "").trim(),
+      timing: String(f.get("timing") || "").trim(),
+      lossReason: String(f.get("lossReason") || "").trim(),
+      doNotContact: f.get("doNotContact") === "on",
       stage: String(f.get("stage")),
       value: Number(f.get("value")),
       description: String(f.get("description")),
@@ -88,11 +221,16 @@ export function LeadWorkspace({ pipeline = false }: { pipeline?: boolean }) {
       () => {},
     );
   async function contact(row: RecordItem<LeadData>) {
+    if (contactBusy || outreachBlocked(row.data)) return;
+    setContactBusy(row.id);
     try {
       const response = await fetch("/api/contacts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ leadId: row.id }),
+        body: JSON.stringify({
+          leadId: row.id,
+          requestId: crypto.randomUUID(),
+        }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
@@ -106,6 +244,8 @@ export function LeadWorkspace({ pipeline = false }: { pipeline?: boolean }) {
               : "Não foi possível registrar o contato.",
         }),
       );
+    } finally {
+      setContactBusy(null);
     }
   }
   return (
@@ -119,7 +259,7 @@ export function LeadWorkspace({ pipeline = false }: { pipeline?: boolean }) {
         text={
           pipeline
             ? "Acompanhe o caminho entre a primeira conversa e a próxima conquista."
-            : "Todos os seus leads, organizados do seu jeito."
+            : "Priorize oportunidades para sites, landing pages, sistemas e catálogos e acompanhe cada conversa."
         }
       >
         <Link className="secondary" href="/explorar">
@@ -152,10 +292,39 @@ export function LeadWorkspace({ pipeline = false }: { pipeline?: boolean }) {
           </p>
         </section>
       )}
+      <section className="prospect-summary" aria-label="Sua fila de prospecção">
+        <button
+          type="button"
+          className={queue === "Novos contatos" ? "active" : ""}
+          onClick={() =>
+            setQueue(queue === "Novos contatos" ? "Todos" : "Novos contatos")
+          }
+        >
+          <strong>{freshCount}</strong>
+          <span>Novos contatos</span>
+        </button>
+        <button
+          type="button"
+          className={queue === "Retornos pendentes" ? "active" : ""}
+          onClick={() =>
+            setQueue(
+              queue === "Retornos pendentes" ? "Todos" : "Retornos pendentes",
+            )
+          }
+        >
+          <strong>{dueCount}</strong>
+          <span>Retornos pendentes</span>
+        </button>
+        <div>
+          <strong>{wonClients.length}</strong>
+          <span>Clientes conquistados</span>
+          <small>Usados como referência de perfil</small>
+        </div>
+      </section>
       <div className="toolbar">
         <input
           aria-label="Buscar leads"
-          placeholder="⌕  Buscar nome, e-mail ou segmento..."
+          placeholder="⌕  Buscar empresa, segmento, cidade ou decisor..."
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -171,6 +340,39 @@ export function LeadWorkspace({ pipeline = false }: { pipeline?: boolean }) {
           ))}
         </div>
       </div>
+      <div className="toolbar prospect-filters">
+        <label>
+          Fila de trabalho
+          <select
+            value={queue}
+            onChange={(event) => setQueue(event.target.value)}
+          >
+            {[
+              "Todos",
+              "Novos contatos",
+              "Retornos pendentes",
+              "Alta prioridade",
+              "Não contatar",
+            ].map((value) => (
+              <option key={value}>{value}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Ordenar por
+          <select
+            value={sort}
+            onChange={(event) => setSort(event.target.value)}
+          >
+            <option value="priority">Prioridade comercial</option>
+            <option value="next">Próximo retorno</option>
+            <option value="name">Nome</option>
+          </select>
+        </label>
+        <span className="muted">
+          Prioridade organiza a abordagem; não é probabilidade de venda.
+        </span>
+      </div>
       {!leads.length ? (
         <Empty
           title="Sua próxima conexão começa aqui"
@@ -178,6 +380,22 @@ export function LeadWorkspace({ pipeline = false }: { pipeline?: boolean }) {
         >
           <button className="primary" onClick={() => setEdit("new")}>
             Criar primeiro lead
+          </button>
+        </Empty>
+      ) : !filtered.length ? (
+        <Empty
+          title="Nenhum lead nesta fila"
+          text="Ajuste a busca ou os filtros para ver outras oportunidades."
+        >
+          <button
+            className="secondary"
+            onClick={() => {
+              setQuery("");
+              setQueue("Todos");
+              setStage("Todos");
+            }}
+          >
+            Limpar filtros
           </button>
         </Empty>
       ) : pipeline ? (
@@ -213,6 +431,34 @@ export function LeadWorkspace({ pipeline = false }: { pipeline?: boolean }) {
                       {row.data.niche || "Sem segmento"} ·{" "}
                       {row.data.city || "Sem cidade"}
                     </p>
+                    <span
+                      className="priority-badge"
+                      data-priority={
+                        outreachBlocked(row.data)
+                          ? "Não abordar"
+                          : qualifications.get(row.id)?.priority
+                      }
+                    >
+                      {outreachBlocked(row.data)
+                        ? "Não abordar"
+                        : `Prioridade ${qualifications.get(row.id)?.priority || "Baixa"}`}{" "}
+                      · {qualifications.get(row.id)?.score || 0}/100
+                    </span>
+                    {nextEvents.has(row.id) && (
+                      <small
+                        className={
+                          isDue(row) ? "follow-up overdue" : "follow-up"
+                        }
+                      >
+                        Retorno: {dateLabel(nextEvents.get(row.id)!.data.date)}
+                      </small>
+                    )}
+                    <button
+                      className="secondary"
+                      onClick={() => setMessageRow(row)}
+                    >
+                      WhatsApp e histórico
+                    </button>
                     <span className="kanban-value">
                       {row.data.paymentPlan
                         ? reais(row.data.paymentPlan.totalCents)
@@ -259,7 +505,8 @@ export function LeadWorkspace({ pipeline = false }: { pipeline?: boolean }) {
                   <th>EMPRESA / CONTATO</th>
                   <th>ETAPA</th>
                   <th>VALOR POTENCIAL</th>
-                  <th>ÚLTIMO CONTATO</th>
+                  <th>PRIORIDADE</th>
+                  <th>CONTATO / RETORNO</th>
                   <th>AÇÕES</th>
                 </tr>
               </thead>
@@ -291,11 +538,41 @@ export function LeadWorkspace({ pipeline = false }: { pipeline?: boolean }) {
                     </td>
                     <td>{money(row.data.value || 0)}</td>
                     <td>
+                      <span
+                        className="priority-badge"
+                        data-priority={
+                          outreachBlocked(row.data)
+                            ? "Não abordar"
+                            : qualifications.get(row.id)?.priority
+                        }
+                      >
+                        {outreachBlocked(row.data)
+                          ? "Não abordar"
+                          : qualifications.get(row.id)?.priority}{" "}
+                        · {qualifications.get(row.id)?.score || 0}/100
+                      </span>
+                      {row.data.confirmedNeed && (
+                        <small className="qualification-note">
+                          {row.data.confirmedNeed}
+                        </small>
+                      )}
+                    </td>
+                    <td>
                       {row.data.contactAt
                         ? new Date(row.data.contactAt).toLocaleDateString(
                             "pt-BR",
                           )
                         : "Ainda não contatado"}
+                      {nextEvents.has(row.id) && (
+                        <small
+                          className={
+                            isDue(row) ? "follow-up overdue" : "follow-up"
+                          }
+                        >
+                          Retorno:{" "}
+                          {dateLabel(nextEvents.get(row.id)!.data.date)}
+                        </small>
+                      )}
                     </td>
                     <td>
                       <div className="row-actions">
@@ -306,8 +583,18 @@ export function LeadWorkspace({ pipeline = false }: { pipeline?: boolean }) {
                             Pagamentos
                           </button>
                         )}
-                        <button onClick={() => void contact(row)}>
-                          Contatei hoje
+                        <button onClick={() => setMessageRow(row)}>
+                          WhatsApp e histórico
+                        </button>
+                        <button
+                          disabled={
+                            Boolean(contactBusy) || outreachBlocked(row.data)
+                          }
+                          onClick={() => void contact(row)}
+                        >
+                          {contactBusy === row.id
+                            ? "Registrando…"
+                            : "Contatei hoje"}
                         </button>
                       </div>
                     </td>
@@ -322,6 +609,13 @@ export function LeadWorkspace({ pipeline = false }: { pipeline?: boolean }) {
             )}
           </div>
         </section>
+      )}
+      {messageRow && (
+        <WhatsAppComposer
+          key={messageRow.id}
+          row={leads.find((lead) => lead.id === messageRow.id) || messageRow}
+          close={closeMessage}
+        />
       )}
       {paymentRow && (
         <DealPayments
@@ -369,6 +663,46 @@ export function LeadWorkspace({ pipeline = false }: { pipeline?: boolean }) {
                 />
               </label>
               <label>
+                WhatsApp confirmado
+                <input
+                  name="whatsapp"
+                  maxLength={100}
+                  placeholder="+55 11 99999-9999"
+                  defaultValue={edit === "new" ? "" : edit.data.whatsapp}
+                />
+                <small className="muted">
+                  Use código do país e DDD. Preencha se confirmou que o número
+                  usa WhatsApp.
+                </small>
+              </label>
+              <label>
+                Site
+                <input
+                  name="website"
+                  maxLength={2000}
+                  placeholder="https://empresa.com.br"
+                  defaultValue={edit === "new" ? "" : edit.data.website}
+                />
+              </label>
+              <label>
+                Código do país
+                <input
+                  name="countryCode"
+                  minLength={2}
+                  maxLength={2}
+                  pattern="[A-Za-z]{2}"
+                  required
+                  placeholder="BR"
+                  defaultValue={
+                    edit === "new" ? "BR" : edit.data.countryCode || "BR"
+                  }
+                />
+                <small className="muted">
+                  BR, PT, US… Confira antes de abrir números sem código
+                  internacional.
+                </small>
+              </label>
+              <label>
                 Cidade
                 <input
                   name="city"
@@ -407,6 +741,67 @@ export function LeadWorkspace({ pipeline = false }: { pipeline?: boolean }) {
                 ))}
               </select>
             </label>
+            <fieldset className="qualification-fields">
+              <legend>Qualificação comercial</legend>
+              <p className="muted">
+                Registre o que foi confirmado na conversa. Dados públicos não
+                comprovam orçamento nem intenção de compra.
+              </p>
+              <div className="form-grid">
+                <label>
+                  Decisor / responsável
+                  <input
+                    name="decisionMaker"
+                    maxLength={200}
+                    defaultValue={edit === "new" ? "" : edit.data.decisionMaker}
+                  />
+                </label>
+                <label>
+                  Orçamento informado
+                  <input
+                    name="budget"
+                    maxLength={300}
+                    placeholder="Ainda não conversamos"
+                    defaultValue={edit === "new" ? "" : edit.data.budget}
+                  />
+                </label>
+                <label>
+                  Prazo / momento da compra
+                  <input
+                    name="timing"
+                    maxLength={300}
+                    defaultValue={edit === "new" ? "" : edit.data.timing}
+                  />
+                </label>
+                <label>
+                  Motivo da perda, se houver
+                  <input
+                    name="lossReason"
+                    maxLength={500}
+                    defaultValue={edit === "new" ? "" : edit.data.lossReason}
+                  />
+                </label>
+              </div>
+              <label>
+                Necessidade confirmada
+                <textarea
+                  name="confirmedNeed"
+                  maxLength={2000}
+                  placeholder="Ex.: recebe pedidos por WhatsApp e quer organizar o catálogo"
+                  defaultValue={edit === "new" ? "" : edit.data.confirmedNeed}
+                />
+              </label>
+              <label className="consent-label">
+                <input
+                  name="doNotContact"
+                  type="checkbox"
+                  defaultChecked={
+                    edit !== "new" && Boolean(edit.data.doNotContact)
+                  }
+                />{" "}
+                Não contatar esta empresa
+              </label>
+            </fieldset>
             <label>
               Histórico e observações
               <textarea

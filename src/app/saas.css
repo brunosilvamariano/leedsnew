@@ -4717,6 +4717,48 @@ body {
 }
 
 /* Agenda comercial */
+.prospect-qualification {
+  margin: 16px 0;
+  padding: 18px;
+  border: 1px solid #d8e5f3;
+  border-radius: 16px;
+  color: #193c60;
+  background: #f3f8ff;
+  line-height: 1.55;
+}
+.prospect-qualification p { margin: 8px 0; }
+.prospect-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 18px 0; }
+.prospect-summary > * { text-align: left; padding: 20px; border: 1px solid #dfe8f1; border-radius: 16px; background: #fff; color: #193c60; }
+.prospect-summary strong { display: block; font-size: 26px; margin: 7px 0; }
+.prospect-summary button:hover, .prospect-summary button[aria-pressed="true"] { background: #eaf3ff; border-color: #1677e8; }
+.prospect-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin: 14px 0; }
+.prospect-filters select { padding: 10px; border: 1px solid #dfe8f1; border-radius: 10px; background: #fff; }
+.priority-badge { display: inline-flex; padding: 5px 9px; border-radius: 8px; background: #f1f5f9; color: #526477; font-size: 12px; font-weight: 700; }
+.priority-badge[data-priority="Alta"] { background: #dcfce7; color: #166534; }
+.priority-badge[data-priority="Média"] { background: #e0efff; color: #07529a; }
+.priority-badge[data-priority="Não abordar"] { background: #fee2e2; color: #991b1b; }
+.prospect-metrics { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; margin: 14px 0; }
+.prospect-metrics > div { padding: 12px; background: #f4f7fb; border-radius: 10px; }
+.prospect-metrics small, .prospect-metrics strong { display: block; }
+.prospect-reasons { margin: 12px 0; padding-left: 20px; color: #53677b; font-size: 13px; line-height: 1.6; }
+.consent-label { display: flex !important; align-items: flex-start; gap: 9px; line-height: 1.5; }
+.consent-label input[type="checkbox"] { width: 18px; height: 18px; flex: 0 0 18px; margin-top: 2px; }
+.outreach-message { min-height: 240px; resize: vertical; line-height: 1.6; }
+.outreach-history article { padding: 15px 0; border-bottom: 1px solid #e3e9f1; }
+.outreach-history small { display: block; margin-top: 6px; color: #66758a; }
+.outreach-history p, .outreach-preview { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.form-stack details { border: 1px solid #dfe8f1; border-radius: 12px; padding: 14px; }
+.form-stack details summary { cursor: pointer; font-weight: 600; }
+.form-stack details > * + * { margin-top: 12px; }
+.profile-panel, .whatsapp-connection { margin-bottom: 22px; }
+.profile-panel > p, .whatsapp-connection p { color: #53677b; line-height: 1.6; }
+.follow-up { display: block; font-size: 12px; margin-top: 8px; color: #53677b; }
+.follow-up.overdue { color: #a64208; font-weight: 600; }
+.qualification-note { display: block; max-width: 290px; margin-top: 6px; color: #66758a; font-size: 12px; line-height: 1.5; }
+.whatsapp-qr { padding: 16px; text-align: center; background: #fff; border-radius: 16px; }
+.whatsapp-qr img { width: min(256px, 100%); height: auto; }
+@media (max-width: 700px) { .prospect-summary { grid-template-columns: 1fr; } .prospect-filters { align-items: stretch; flex-direction: column; } }
+
 .agenda-page {
   --agenda-ink: #10233f;
   --agenda-muted: #687a93;

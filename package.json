@@ -16,7 +16,11 @@
     "setup:env": "node scripts/setup-env.mjs",
     "admin": "node --env-file=.env scripts/make-admin.mjs",
     "test:security": "node --env-file=.env scripts/test-security.mjs",
-    "demo": "node --env-file=.env scripts/seed-demo.mjs"
+    "demo": "node --env-file=.env scripts/seed-demo.mjs",
+    "test:prospecting": "node --experimental-strip-types scripts/test-qualification.mts && node scripts/test-prospect-api.mjs && node --experimental-strip-types scripts/test-outreach.mts && node scripts/test-whatsapp-api.mjs",
+    "whatsapp:setup": "node scripts/setup-whatsapp.mjs",
+    "whatsapp:install": "node scripts/install-whatsapp.mjs",
+    "whatsapp:start": "npm --prefix bridge/whatsapp start"
   },
   "dependencies": {
     "@prisma/client": "^6.19.0",

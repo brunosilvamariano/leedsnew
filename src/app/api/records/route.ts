@@ -19,6 +19,19 @@ const company = z
     value: z.number().min(0).max(1e12).optional(),
     contactAt: z.iso.datetime().optional(),
     paymentPlan: paymentPlanSchema.optional(),
+    decisionMaker: z.string().trim().max(200).optional(),
+    confirmedNeed: z.string().trim().max(2000).optional(),
+    budget: z.string().trim().max(300).optional(),
+    timing: z.string().trim().max(300).optional(),
+    lossReason: z.string().trim().max(1000).optional(),
+    doNotContact: z.boolean().optional(),
+    whatsappOptIn: z.boolean().optional(),
+    whatsappConsentNote: z.string().trim().max(1000).optional(),
+    website: z.string().max(2000).optional(),
+    whatsapp: z.string().max(300).optional(),
+    phone: z.string().max(100).optional(),
+    email: z.string().max(320).optional(),
+    countryCode: z.string().max(2).optional(),
   })
   .passthrough();
 const schemas = {
@@ -105,6 +118,17 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "Registro não encontrado." },
         { status: 404 },
+      );
+    if (
+      body.kind === "event" &&
+      (previous?.data as { outreach?: unknown })?.outreach
+    )
+      return NextResponse.json(
+        {
+          error:
+            "O histórico de mensagens é preservado. Crie uma nova atividade para complementar.",
+        },
+        { status: 409 },
       );
     const recordCompletedContact = async () => {
       if (body.kind !== "event") return;
@@ -214,6 +238,25 @@ export async function DELETE(request: Request) {
   if (!validOrigin(request))
     return NextResponse.json({ error: "Origem inválida." }, { status: 403 });
   const id = new URL(request.url).searchParams.get("id") || "";
+  const existing = await prisma.workspaceRecord.findFirst({
+    where: { id, userId: user.id },
+  });
+  if (
+    existing?.kind === "event" &&
+    (existing.data as { outreach?: unknown })?.outreach
+  )
+    return NextResponse.json(
+      {
+        error:
+          "O histórico de mensagens é preservado para evitar envios duplicados.",
+      },
+      { status: 409 },
+    );
+  if (existing?.kind === "prospect-profile")
+    return NextResponse.json(
+      { error: "Atualize seu perfil em Configurações." },
+      { status: 409 },
+    );
   const result = await prisma.workspaceRecord.deleteMany({
     where: { id, userId: user.id },
   });

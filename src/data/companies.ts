@@ -1,4 +1,5 @@
 export type Company = {
+  websiteCheckedAt?: string;
   id: string;
   initials: string;
   name: string;
@@ -30,6 +31,10 @@ export type Company = {
   contactStatus?: "Contato fácil" | "Contato moderado" | "Contato limitado";
   updatedAt: string;
   source: string;
+  /** Situação informada pela fonte, sem inferir atividade a partir das avaliações. */
+  businessStatus?: "OPERATIONAL" | "CLOSED_TEMPORARILY" | "CLOSED_PERMANENTLY";
+  /** Instante real da consulta à fonte, em ISO 8601. */
+  observedAt?: string;
   reasons: string[];
   latitude?: number;
   longitude?: number;

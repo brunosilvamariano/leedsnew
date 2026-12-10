@@ -134,7 +134,33 @@ Use a conta demo para conhecer as telas e sua própria conta para receber acesso
 ## Explorar empresas: busca por país e análise do site
 
 - A busca usa o idioma do país escolhido (ex.: italiano na Itália, português de Portugal em Portugal) e o nome local do país. Digite o nicho no idioma local; a dica abaixo do campo mostra qual.
-- Para cada empresa com site próprio, a página inicial é analisada e recebe uma nota de 0 a 100. Problemas verificados: sem HTTPS, sem versão para celular, lentidão, copyright antigo, tecnologia desatualizada (WordPress < 6, jQuery 1/2, Flash, frames), construtor (Wix, Jimdo…), sem título ou descrição, sem política de privacidade, rastreamento sem aviso de cookies e Google Fonts no RGPD, e a informação legal de cada país (Livro de Reclamações, Impressum, Partita IVA, Aviso legal, Mentions légales, KvK, BCE/KBO, RCS, número de empresa no Reino Unido e na Irlanda).
-- Site fora do ar ou com nota abaixo de 70 conta como "site fraco" e aumenta a nota de oportunidade (`scoreVersion` 3).
+- A análise inicial do site identifica sinais no HTML, como HTTPS, meta viewport, título, descrição, bibliotecas antigas e links de privacidade. Sinais ausentes precisam ser conferidos manualmente; a análise não comprova experiência móvel, conversão ou conformidade legal. Construtores como Wix não recebem penalidade por si só.
+- A prioridade comercial usa uma função compartilhada (`scoreVersion` 5): perfil da oferta, necessidade digital, canais de contato e evidências de atividade. Empresas fechadas e contatos bloqueados ficam fora da abordagem. Uma nota alta não é probabilidade de compra.
 - Na tela: filtro rápido "Site fraco", filtro "Qualidade do site" em Mais filtros, ordenação "Pior site primeiro" e a seção "Saúde do site" no detalhe da empresa, com link para o PageSpeed e botão para copiar o diagnóstico.
-- Sites que bloqueiam robôs (401/403/429) aparecem como "não analisado", sem penalidade. A análise lê só a página inicial.
+- Sites que bloqueiam robôs (401/403/429) aparecem como "não analisado", sem penalidade por supostos problemas. A análise tem escopo limitado às páginas consultadas.
+
+## Prospecção orientada à sua oferta
+
+Em Configurações, preencha seu nome, empresa, oferta e benefício. Os padrões atendem criação de sites, landing pages, sistemas e catálogos digitais. Segmente por nichos/cidades quando tiver dados das primeiras conversas. Clientes marcados como Ganho servem de referência de segmento e cidade; isso não confirma interesse ou orçamento de outra empresa.
+
+Explorar recalcula a prioridade conforme o perfil, esconde empresas já salvas por padrão e explica motivos, cuidados e perguntas para abordar. Meus leads e Pipeline exibem prioridade e próximo retorno. Registre decisor, necessidade confirmada, orçamento, prazo e motivo de perda. O filtro de retornos pendentes usa atividades da agenda, sem confundir tentativas de envio incertas com compromissos.
+
+## Enviar WhatsApp diretamente pelo Bizpeek
+
+O botão **Enviar pelo Bizpeek** envia uma mensagem individual pelo seu WhatsApp conectado via QR Code. As respostas continuam no WhatsApp. Esta integração usa WhatsApp Web, sem API oficial. Depende de um processo local persistente e pode exigir reconexão após mudanças do WhatsApp.
+
+Na raiz do projeto:
+
+```powershell
+npm run whatsapp:setup -- seu-email-da-conta@exemplo.com
+npm run whatsapp:install
+npm run whatsapp:start
+```
+
+O setup preserva as demais configurações e gera uma chave local compartilhada com o serviço. O e-mail informado é autorizado a usar o remetente; administradores também têm acesso. Execute `whatsapp:start` em um terminal separado, mantenha-o aberto e reinicie o Bizpeek para ler a configuração. Em Configurações → Seu WhatsApp no Bizpeek, clique em conectar e leia o QR Code pelo celular (Aparelhos conectados). Nenhuma conta se conecta automaticamente ao abrir a página.
+
+Depois, abra WhatsApp e histórico em um lead, confira o número e a mensagem, escolha um retorno opcional e clique em Enviar pelo Bizpeek. O histórico distingue enviado, falha e resultado incerto; não confirma entrega/leitura. Tentativas incertas nunca são repetidas automaticamente. Respeite o campo Não contatar. A alternativa de abrir uma conversa com texto preenchido continua disponível.
+
+O serviço e o Bizpeek devem rodar no mesmo computador/servidor. Um deploy na Vercel não acessa o localhost deste computador; esta implementação local não funciona por simples publicação serverless. Detalhes em [bridge/whatsapp/README.md](bridge/whatsapp/README.md).
+
+Verificação: `npm run test:prospecting`, `npm --prefix bridge/whatsapp test`, `npm run typecheck`, `npm run lint`, `npm run build`. Os testes de prospecção usam dados simulados; não enviam mensagens reais nem leem `.env`. O teste do bridge abre apenas HTTP local com cliente simulado. Nenhuma migration nova é necessária: perfil e histórico usam WorkspaceRecord.

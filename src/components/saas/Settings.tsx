@@ -3,6 +3,8 @@ import { useState } from "react";
 import { useUser, Avatar } from "@/components/layout/AppShell";
 import { authClient } from "@/lib/auth-client";
 import { Heading } from "./Shared";
+import { ProspectProfile } from "./ProspectProfile";
+import { WhatsAppConnection } from "./WhatsAppConnection";
 export function Settings() {
   const user = useUser();
   const [name, setName] = useState(user.name),
@@ -47,6 +49,8 @@ export function Settings() {
         title="Do seu jeito."
         text="Cuide do seu perfil e mantenha sua conta segura."
       />
+      <WhatsAppConnection />
+      <ProspectProfile />
       <div className="profile-grid">
         <section className="panel">
           <div className="profile-intro">
